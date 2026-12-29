@@ -1,10 +1,177 @@
 import { getTurningAge } from './birthdayUtils';
+import { loadSafeImageBlob } from './imageUtils';
+
+export const TEMPLATE_BG_PATH = '/templates/birthday-e23-template.jpg';
+
+// Exact layout metrics on the 1080x1920 E/23 Sketch Template (matched to Vishal reference)
+export const SKETCH_TEMPLATE_LAYOUT = {
+  width: 1080,
+  height: 1920,
+  centerX: 540,
+  cutoutBottomY: 1645,   // Clean bottom edge right above the gold name
+  cutoutMaxWidth: 860,
+  cutoutMaxHeight: 830,  // Head sits around y ≈ 815 (just below "BIRTHDAY")
+  nameCenterY: 1758,     // Gold serif uppercase name baseline center
+  nameMaxWidth: 920
+};
 
 /**
- * Creates a high-resolution 1080x1920 WhatsApp Status / Instagram Story image
- * featuring the celebrant's photo in an official Faculty of Engineering E/23 template.
+ * Reads saved birthday poster settings from a member's profile (stored in social JSONB)
  */
-export async function generateBirthdayStoryCanvas(celebrant) {
+export function getBirthdayPosterConfig(member) {
+  const saved = member?.social?.birthdayPoster || {};
+  return {
+    cutoutUrl: saved.cutoutUrl || '',
+    displayName: saved.displayName || '',
+    scale: typeof saved.scale === 'number' ? saved.scale : 1,
+    offsetX: typeof saved.offsetX === 'number' ? saved.offsetX : 0,
+    offsetY: typeof saved.offsetY === 'number' ? saved.offsetY : 0,
+    hasCustomCutout: Boolean(saved.cutoutUrl)
+  };
+}
+
+/**
+ * Gets the clean uppercase name to display on the birthday poster (e.g., "VISHAL")
+ */
+export function getDefaultPosterDisplayName(member) {
+  if (!member) return 'BATCHMATE';
+  const saved = member.social?.birthdayPoster?.displayName;
+  if (saved && saved.trim()) return saved.trim().toUpperCase();
+
+  // Prefer single-word nickname if clean and short
+  if (member.nickname && member.nickname.trim() && member.nickname.trim().length <= 16) {
+    return member.nickname.trim().toUpperCase();
+  }
+
+  // Otherwise take the longest/main part or first name (skip single-letter initials like "G.")
+  const rawName = (member.name || 'E/23').trim();
+  const parts = rawName.split(/\s+/).filter(p => p.replace(/[^a-zA-Z]/g, '').length > 1);
+  if (parts.length > 0) {
+    return parts[0].replace(/[^a-zA-Z0-9\s'-]/g, '').toUpperCase();
+  }
+  return rawName.toUpperCase();
+}
+
+/**
+ * Draws the official E/23 Engineering Sketch birthday template (1080x1920)
+ * matching the Vishal example: clean cream graph paper + UoP Engineering building,
+ * background-removed person cutout, and bold gold serif uppercase name.
+ */
+export async function generateE23SketchStoryCanvas(celebrant, options = {}) {
+  const { width, height, centerX, cutoutBottomY, cutoutMaxWidth, cutoutMaxHeight, nameCenterY, nameMaxWidth } = SKETCH_TEMPLATE_LAYOUT;
+
+  const canvas = document.createElement('canvas');
+  canvas.width = width;
+  canvas.height = height;
+  const ctx = canvas.getContext('2d');
+
+  // 1. Cream fallback background while template loads
+  ctx.fillStyle = '#faf7ef';
+  ctx.fillRect(0, 0, width, height);
+
+  // 2. Draw clean blank E/23 template background
+  try {
+    const bgImg = await loadSafeImage(TEMPLATE_BG_PATH);
+    drawImageCover(ctx, bgImg, 0, 0, width, height);
+  } catch (err) {
+    console.warn('Could not load E/23 sketch template image:', err);
+  }
+
+  // 3. Resolve poster placement settings
+  const saved = getBirthdayPosterConfig(celebrant);
+  const photoSource = options.cutoutUrl !== undefined ? options.cutoutUrl : (saved.cutoutUrl || celebrant?.photo);
+  const scale = typeof options.scale === 'number' ? options.scale : saved.scale;
+  const offsetX = typeof options.offsetX === 'number' ? options.offsetX : saved.offsetX;
+  const offsetY = typeof options.offsetY === 'number' ? options.offsetY : saved.offsetY;
+  const displayName = (options.displayName !== undefined ? options.displayName : getDefaultPosterDisplayName(celebrant)).trim().toUpperCase();
+
+  // 4. Draw person cutout clipped cleanly above the name area
+  if (photoSource) {
+    try {
+      const personImg = await loadSafeImage(photoSource);
+      const imgW = personImg.naturalWidth || personImg.width;
+      const imgH = personImg.naturalHeight || personImg.height;
+
+      if (imgW > 0 && imgH > 0) {
+        const fitScale = Math.min(cutoutMaxWidth / imgW, cutoutMaxHeight / imgH);
+        const drawW = imgW * fitScale * scale;
+        const drawH = imgH * fitScale * scale;
+
+        const drawX = centerX - drawW / 2 + offsetX;
+        const drawY = cutoutBottomY - drawH + offsetY;
+
+        ctx.save();
+        // Clip strictly at cutoutBottomY so person's waist ends cleanly above the gold name (just like Vishal!)
+        ctx.beginPath();
+        ctx.rect(0, 0, width, cutoutBottomY);
+        ctx.clip();
+
+        ctx.imageSmoothingEnabled = true;
+        ctx.imageSmoothingQuality = 'high';
+        ctx.drawImage(personImg, drawX, drawY, drawW, drawH);
+        ctx.restore();
+      }
+    } catch (err) {
+      console.warn('Could not load person image for sketch birthday template:', err);
+    }
+  }
+
+  // 5. Draw bold gold/amber serif uppercase name centered below cutout (matching "VISHAL")
+  if (displayName) {
+    ctx.save();
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+
+    // Pick font size dynamically so any name length fits cleanly
+    let fontSize = 114;
+    if (displayName.length >= 9) fontSize = 96;
+    if (displayName.length >= 12) fontSize = 78;
+    if (displayName.length >= 15) fontSize = 64;
+
+    const fontFamily = 'Georgia, "Times New Roman", "Liberation Serif", serif';
+    ctx.font = `900 ${fontSize}px ${fontFamily}`;
+
+    // Shrink further if measured width exceeds safe margins
+    while (ctx.measureText(displayName).width > nameMaxWidth && fontSize > 44) {
+      fontSize -= 4;
+      ctx.font = `900 ${fontSize}px ${fontFamily}`;
+    }
+
+    // Subtle letter spacing for clean serif look
+    if ('letterSpacing' in ctx) {
+      ctx.letterSpacing = displayName.length <= 8 ? '12px' : '6px';
+    }
+
+    // Rich metallic amber-gold gradient matching the reference template
+    const nameGrad = ctx.createLinearGradient(0, nameCenterY - fontSize / 2, 0, nameCenterY + fontSize / 2);
+    nameGrad.addColorStop(0, '#DF9D19');
+    nameGrad.addColorStop(0.55, '#C9850B');
+    nameGrad.addColorStop(1, '#AE6C05');
+
+    ctx.fillStyle = nameGrad;
+    ctx.fillText(displayName, centerX, nameCenterY);
+    ctx.restore();
+  }
+
+  return canvas;
+}
+
+/**
+ * Generates a high-resolution 1080x1920 WhatsApp Status / Instagram Story image.
+ * Defaults to the official E/23 Engineering Sketch template (Vishal style).
+ * Pass options.theme = 'midnight' for the legacy dark luxury card style.
+ */
+export async function generateBirthdayStoryCanvas(celebrant, options = {}) {
+  if (options.theme === 'midnight') {
+    return generateMidnightStoryCanvas(celebrant);
+  }
+  return generateE23SketchStoryCanvas(celebrant, options);
+}
+
+/**
+ * Legacy Midnight & Gold gradient template
+ */
+async function generateMidnightStoryCanvas(celebrant) {
   const width = 1080;
   const height = 1920;
 
@@ -23,21 +190,18 @@ export async function generateBirthdayStoryCanvas(celebrant) {
   ctx.fillRect(0, 0, width, height);
 
   // --- 2. AMBIENT GLOW EFFECTS ---
-  // Top-left amber glow
   const glow1 = ctx.createRadialGradient(250, 350, 0, 250, 350, 500);
   glow1.addColorStop(0, 'rgba(245, 158, 11, 0.22)');
   glow1.addColorStop(1, 'rgba(245, 158, 11, 0)');
   ctx.fillStyle = glow1;
   ctx.fillRect(0, 0, width, height);
 
-  // Bottom-right rose glow
   const glow2 = ctx.createRadialGradient(850, 1400, 0, 850, 1400, 600);
   glow2.addColorStop(0, 'rgba(244, 63, 94, 0.20)');
   glow2.addColorStop(1, 'rgba(244, 63, 94, 0)');
   ctx.fillStyle = glow2;
   ctx.fillRect(0, 0, width, height);
 
-  // Center purple halo behind photo
   const glow3 = ctx.createRadialGradient(540, 820, 0, 540, 820, 450);
   glow3.addColorStop(0, 'rgba(168, 85, 247, 0.16)');
   glow3.addColorStop(1, 'rgba(168, 85, 247, 0)');
@@ -51,24 +215,18 @@ export async function generateBirthdayStoryCanvas(celebrant) {
   drawRoundedRect(ctx, 48, 48, width - 96, height - 96, 40);
   ctx.stroke();
 
-  // Inset subtle thin border
   ctx.strokeStyle = 'rgba(255, 255, 255, 0.08)';
   ctx.lineWidth = 1.5;
   drawRoundedRect(ctx, 60, 60, width - 120, height - 120, 32);
   ctx.stroke();
 
-  // Decorative Corner Flourishes
   drawCornerAccents(ctx, 48, 48, width - 96, height - 96);
   ctx.restore();
 
-  // --- 4. SPARKLING CONFETTI ACCENTS ---
   drawFestiveSparkles(ctx);
 
-  // --- 5. TOP CREST & ACADEMIC HEADER ---
   ctx.save();
   ctx.textAlign = 'center';
-
-  // University Pill Badge
   ctx.fillStyle = 'rgba(245, 158, 11, 0.12)';
   ctx.strokeStyle = 'rgba(245, 158, 11, 0.5)';
   ctx.lineWidth = 2;
@@ -82,19 +240,15 @@ export async function generateBirthdayStoryCanvas(celebrant) {
 
   ctx.font = '700 20px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
   ctx.fillStyle = 'rgba(148, 163, 184, 0.9)';
-  ctx.letterSpacing = '4px';
   ctx.fillText('OFFICIAL CLASS OF E/23 CELEBRATION', 540, 225);
   ctx.restore();
 
-  // --- 6. "HAPPY BIRTHDAY" HEADLINE ---
   ctx.save();
   ctx.textAlign = 'center';
-
   const bdayGrad = ctx.createLinearGradient(200, 0, 880, 0);
   bdayGrad.addColorStop(0, '#fde68a');
   bdayGrad.addColorStop(0.5, '#f59e0b');
   bdayGrad.addColorStop(1, '#fb7185');
-
   ctx.font = '900 88px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
   ctx.fillStyle = bdayGrad;
   ctx.shadowColor = 'rgba(245, 158, 11, 0.6)';
@@ -104,16 +258,14 @@ export async function generateBirthdayStoryCanvas(celebrant) {
   ctx.font = '700 28px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
   ctx.fillStyle = '#ffffff';
   ctx.shadowBlur = 0;
-  ctx.fillText('✨ TODAY\'S OFFICIAL SPOTLIGHT ✨', 540, 390);
+  ctx.fillText("✨ TODAY'S OFFICIAL SPOTLIGHT ✨", 540, 390);
   ctx.restore();
 
-  // --- 7. CELEBRANT PHOTO PLACEHOLDER FRAME ---
   const photoSize = 600;
-  const photoX = (width - photoSize) / 2; // 240
+  const photoX = (width - photoSize) / 2;
   const photoY = 460;
   const photoRadius = 40;
 
-  // Outer Golden Ring Shadow
   ctx.save();
   ctx.shadowColor = 'rgba(245, 158, 11, 0.5)';
   ctx.shadowBlur = 40;
@@ -123,22 +275,16 @@ export async function generateBirthdayStoryCanvas(celebrant) {
   ctx.stroke();
   ctx.restore();
 
-  // Draw Photo clipped inside placeholder
   ctx.save();
   drawRoundedRect(ctx, photoX, photoY, photoSize, photoSize, photoRadius);
   ctx.clip();
-
-  // Default placeholder background
   ctx.fillStyle = '#0f172a';
   ctx.fillRect(photoX, photoY, photoSize, photoSize);
 
   try {
-    const img = await loadImage(celebrant.photo);
-    // Draw image maintaining aspect ratio (cover mode)
+    const img = await loadSafeImage(celebrant.photo);
     drawImageCover(ctx, img, photoX, photoY, photoSize, photoSize);
-  } catch (err) {
-    console.warn('Could not load celebrant image onto canvas, using fallback', err);
-    // Initials fallback
+  } catch {
     ctx.fillStyle = '#1e293b';
     ctx.fillRect(photoX, photoY, photoSize, photoSize);
     ctx.font = 'bold 160px sans-serif';
@@ -148,7 +294,6 @@ export async function generateBirthdayStoryCanvas(celebrant) {
     ctx.fillText((celebrant.name || 'E23').slice(0, 2).toUpperCase(), photoX + photoSize / 2, photoY + photoSize / 2);
   }
 
-  // Bottom gradient fade on photo
   const photoFade = ctx.createLinearGradient(0, photoY + photoSize - 160, 0, photoY + photoSize);
   photoFade.addColorStop(0, 'rgba(2, 6, 23, 0)');
   photoFade.addColorStop(1, 'rgba(2, 6, 23, 0.85)');
@@ -156,7 +301,6 @@ export async function generateBirthdayStoryCanvas(celebrant) {
   ctx.fillRect(photoX, photoY + photoSize - 160, photoSize, 160);
   ctx.restore();
 
-  // Photo ribbon badge
   ctx.save();
   ctx.fillStyle = '#f59e0b';
   drawRoundedRect(ctx, 360, photoY + photoSize - 28, 360, 56, 28);
@@ -167,18 +311,14 @@ export async function generateBirthdayStoryCanvas(celebrant) {
   ctx.fillText('🎂 BATCH CELEBRANT 🎂', 540, photoY + photoSize + 8);
   ctx.restore();
 
-  // --- 8. CELEBRANT NAME & CREDENTIALS ---
   ctx.save();
   ctx.textAlign = 'center';
-
-  // Name
   ctx.font = '900 62px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
   ctx.fillStyle = '#ffffff';
   ctx.shadowColor = 'rgba(0,0,0,0.8)';
   ctx.shadowBlur = 20;
   ctx.fillText(celebrant.name, 540, 1160);
 
-  // Metadata: RegNo & Nickname Badge
   const turningAge = getTurningAge(celebrant.birthday);
   const metaText = [
     celebrant.regNo,
@@ -191,20 +331,16 @@ export async function generateBirthdayStoryCanvas(celebrant) {
   ctx.shadowBlur = 0;
   ctx.fillText(metaText, 540, 1220);
 
-  // Department
   ctx.font = '500 24px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
   ctx.fillStyle = '#94a3b8';
   ctx.fillText(celebrant.department || 'Faculty of Engineering, University of Peradeniya', 540, 1265);
   ctx.restore();
 
-  // --- 9. WISH / QUOTE PARCHMENT CARD ---
   ctx.save();
   const cardX = 120;
   const cardY = 1320;
-  const cardW = width - 240; // 840
+  const cardW = width - 240;
   const cardH = 340;
-
-  // Glass Card Background
   ctx.fillStyle = 'rgba(15, 23, 42, 0.85)';
   ctx.strokeStyle = 'rgba(245, 158, 11, 0.4)';
   ctx.lineWidth = 2.5;
@@ -212,7 +348,6 @@ export async function generateBirthdayStoryCanvas(celebrant) {
   ctx.fill();
   ctx.stroke();
 
-  // Card Badge
   ctx.fillStyle = 'rgba(245, 158, 11, 0.2)';
   ctx.strokeStyle = 'rgba(245, 158, 11, 0.6)';
   ctx.lineWidth = 1.5;
@@ -225,7 +360,6 @@ export async function generateBirthdayStoryCanvas(celebrant) {
   ctx.textAlign = 'center';
   ctx.fillText('CAMPUS BLESSING', 540, cardY + 7);
 
-  // Quote / Message (Wrapped multi-line)
   const defaultWish = `Wishing you boundless joy, academic greatness, and unforgettable engineering memories on your special day! Here's to achieving all your grandest aspirations.`;
   const message = celebrant.quote ? `"${celebrant.quote}"` : `"${defaultWish}"`;
 
@@ -234,18 +368,15 @@ export async function generateBirthdayStoryCanvas(celebrant) {
   ctx.textAlign = 'center';
   wrapText(ctx, message, 540, cardY + 80, cardW - 80, 42);
 
-  // Card Signoff
   ctx.font = 'bold 22px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
   ctx.fillStyle = '#f59e0b';
   ctx.fillText('— With love from the E/23 Family 🎓❤️', 540, cardY + cardH - 35);
   ctx.restore();
 
-  // --- 10. BOTTOM FOOTER WATERMARK ---
   ctx.save();
   ctx.textAlign = 'center';
   ctx.font = '600 20px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
   ctx.fillStyle = 'rgba(148, 163, 184, 0.6)';
-  ctx.letterSpacing = '3px';
   ctx.fillText('PERADENIYA ENGINEERING • BATCH E/23 CELEBRATIONS', 540, 1845);
   ctx.restore();
 
@@ -255,11 +386,11 @@ export async function generateBirthdayStoryCanvas(celebrant) {
 /**
  * Downloads the high-resolution 1080x1920 Story Image
  */
-export async function downloadBirthdayStoryImage(celebrant) {
-  const canvas = await generateBirthdayStoryCanvas(celebrant);
+export async function downloadBirthdayStoryImage(celebrant, options = {}) {
+  const canvas = await generateBirthdayStoryCanvas(celebrant, options);
   const dataUrl = canvas.toDataURL('image/png');
 
-  const safeName = (celebrant.name || 'Batchmate').replace(/[^a-zA-Z0-9]/g, '_');
+  const safeName = (celebrant?.name || 'Batchmate').replace(/[^a-zA-Z0-9]/g, '_');
   const filename = `E23_Birthday_Story_${safeName}.png`;
 
   const link = document.createElement('a');
@@ -274,10 +405,10 @@ export async function downloadBirthdayStoryImage(celebrant) {
 /**
  * Shares or prepares the story image for WhatsApp Status
  */
-export async function shareStoryToWhatsAppStatus(celebrant, onProgress) {
+export async function shareStoryToWhatsAppStatus(celebrant, onProgress, options = {}) {
   if (onProgress) onProgress('Generating HD 1080x1920 story graphic...');
-  
-  const canvas = await generateBirthdayStoryCanvas(celebrant);
+
+  const canvas = await generateBirthdayStoryCanvas(celebrant, options);
 
   return new Promise((resolve) => {
     canvas.toBlob(async (blob) => {
@@ -286,13 +417,12 @@ export async function shareStoryToWhatsAppStatus(celebrant, onProgress) {
         return;
       }
 
-      const safeName = (celebrant.name || 'Batchmate').replace(/[^a-zA-Z0-9]/g, '_');
+      const safeName = (celebrant?.name || 'Batchmate').replace(/[^a-zA-Z0-9]/g, '_');
       const filename = `E23_Birthday_Story_${safeName}.png`;
       const file = new File([blob], filename, { type: 'image/png' });
 
       const caption = `🎂 Happy Birthday ${celebrant.name}! 🎉 Wishing you an incredible year ahead from the Class of E/23, University of Peradeniya! 🥳✨`;
 
-      // 1. Try Native Web Share API with File (Mobile Chrome, Safari iOS)
       if (navigator.canShare && navigator.canShare({ files: [file] })) {
         try {
           if (onProgress) onProgress('Opening WhatsApp Status share sheet...');
@@ -312,8 +442,6 @@ export async function shareStoryToWhatsAppStatus(celebrant, onProgress) {
         }
       }
 
-      // 2. Desktop or unsupported browser fallback:
-      // Download the 1080x1920 image automatically
       if (onProgress) onProgress('Downloading high-res story template...');
       const downloadLink = document.createElement('a');
       downloadLink.download = filename;
@@ -322,21 +450,19 @@ export async function shareStoryToWhatsAppStatus(celebrant, onProgress) {
       downloadLink.click();
       document.body.removeChild(downloadLink);
 
-      // Copy caption to clipboard
       try {
         await navigator.clipboard.writeText(caption);
       } catch (clipErr) {
         console.warn('Clipboard write failed', clipErr);
       }
 
-      // Open WhatsApp Web or App
       const waUrl = `https://api.whatsapp.com/send?text=${encodeURIComponent(caption)}`;
       window.open(waUrl, '_blank');
 
-      resolve({ 
-        success: true, 
-        method: 'download-and-open', 
-        message: 'Story image downloaded! In WhatsApp, choose "My Status" and attach the downloaded image 📸' 
+      resolve({
+        success: true,
+        method: 'download-and-open',
+        message: 'Story image downloaded! In WhatsApp, choose "My Status" and attach the downloaded image 📸'
       });
     }, 'image/png');
   });
@@ -366,28 +492,24 @@ function drawCornerAccents(ctx, x, y, width, height) {
   ctx.strokeStyle = '#f59e0b';
   ctx.lineWidth = 4;
 
-  // Top-Left
   ctx.beginPath();
   ctx.moveTo(x, y + size);
   ctx.lineTo(x, y);
   ctx.lineTo(x + size, y);
   ctx.stroke();
 
-  // Top-Right
   ctx.beginPath();
   ctx.moveTo(x + width - size, y);
   ctx.lineTo(x + width, y);
   ctx.lineTo(x + width, y + size);
   ctx.stroke();
 
-  // Bottom-Left
   ctx.beginPath();
   ctx.moveTo(x, y + height - size);
   ctx.lineTo(x, y + height);
   ctx.lineTo(x + size, y + height);
   ctx.stroke();
 
-  // Bottom-Right
   ctx.beginPath();
   ctx.moveTo(x + width - size, y + height);
   ctx.lineTo(x + width, y + height);
@@ -405,7 +527,7 @@ function drawFestiveSparkles(ctx) {
     { x: 170, y: 1240, r: 14, color: '#f59e0b' },
     { x: 910, y: 1290, r: 11, color: '#fb7185' },
     { x: 220, y: 1720, r: 8, color: '#fef08a' },
-    { x: 880, y: 1760, r: 10, color: '#f59e0b' },
+    { x: 880, y: 1760, r: 10, color: '#f59e0b' }
   ];
 
   sparkles.forEach(s => {
@@ -413,7 +535,6 @@ function drawFestiveSparkles(ctx) {
     ctx.fillStyle = s.color;
     ctx.shadowColor = s.color;
     ctx.shadowBlur = 15;
-    // Draw 4-point star
     drawStar(ctx, s.x, s.y, 4, s.r, s.r / 3);
     ctx.fill();
     ctx.restore();
@@ -424,7 +545,7 @@ function drawStar(ctx, cx, cy, spikes, outerRadius, innerRadius) {
   let rot = Math.PI / 2 * 3;
   let x = cx;
   let y = cy;
-  let step = Math.PI / spikes;
+  const step = Math.PI / spikes;
 
   ctx.beginPath();
   ctx.moveTo(cx, cy - outerRadius);
@@ -443,35 +564,62 @@ function drawStar(ctx, cx, cy, spikes, outerRadius, innerRadius) {
   ctx.closePath();
 }
 
-function loadImage(src) {
-  return new Promise((resolve, reject) => {
-    if (!src) {
-      reject(new Error('No image source'));
-      return;
+/**
+ * Loads same-origin assets or remote Google Drive images safely without tainting the canvas.
+ */
+async function loadSafeImage(src) {
+  if (!src) throw new Error('No image source');
+
+  let targetUrl = src;
+  let tempBlobUrl = null;
+
+  // Same-origin local public asset (like /templates/birthday-e23-template.jpg)
+  const isLocalAsset = typeof src === 'string' && src.startsWith('/');
+  if (!isLocalAsset && typeof src === 'string') {
+    try {
+      const safe = await loadSafeImageBlob(src);
+      targetUrl = safe.url;
+      if (safe.isBlobUrl) tempBlobUrl = safe.url;
+    } catch {
+      targetUrl = src;
     }
-    const img = new Image();
-    img.crossOrigin = 'anonymous';
-    img.onload = () => resolve(img);
-    img.onerror = (e) => reject(e);
-    img.src = src;
-  });
+  }
+
+  try {
+    return await new Promise((resolve, reject) => {
+      const img = new Image();
+      if (!isLocalAsset && !targetUrl.startsWith('data:') && !targetUrl.startsWith('blob:')) {
+        img.crossOrigin = 'anonymous';
+      }
+      img.onload = () => resolve(img);
+      img.onerror = (e) => reject(e);
+      img.src = targetUrl;
+    });
+  } finally {
+    if (tempBlobUrl) {
+      URL.revokeObjectURL(tempBlobUrl);
+    }
+  }
 }
 
 function drawImageCover(ctx, img, x, y, width, height) {
-  const imgRatio = img.width / img.height;
+  const imgRatio = (img.naturalWidth || img.width) / (img.naturalHeight || img.height);
   const boxRatio = width / height;
   let sw, sh, sx, sy;
 
+  const iw = img.naturalWidth || img.width;
+  const ih = img.naturalHeight || img.height;
+
   if (imgRatio > boxRatio) {
-    sh = img.height;
+    sh = ih;
     sw = sh * boxRatio;
-    sx = (img.width - sw) / 2;
+    sx = (iw - sw) / 2;
     sy = 0;
   } else {
-    sw = img.width;
+    sw = iw;
     sh = sw / boxRatio;
     sx = 0;
-    sy = (img.height - sh) / 2;
+    sy = (ih - sh) / 2;
   }
 
   ctx.drawImage(img, sx, sy, sw, sh, x, y, width, height);

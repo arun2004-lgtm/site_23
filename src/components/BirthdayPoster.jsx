@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { 
   Sparkles, Copy, Check, 
   PartyPopper, Send, Flame, RefreshCw, 
-  Download, Smartphone, CheckCircle2, Loader2 
+  Download, Smartphone, CheckCircle2, Loader2, Scissors
 } from 'lucide-react';
 import { 
   isBirthdayToday, 
@@ -13,8 +13,14 @@ import {
 } from '../utils/birthdayUtils';
 import { 
   downloadBirthdayStoryImage, 
-  shareStoryToWhatsAppStatus 
+  shareStoryToWhatsAppStatus,
+  TEMPLATE_BG_PATH,
+  SKETCH_TEMPLATE_LAYOUT,
+  getBirthdayPosterConfig,
+  getDefaultPosterDisplayName
 } from '../utils/birthdayStoryGenerator';
+import { useAuth } from '../context/AuthContext';
+import BirthdayTemplateStudioModal from './BirthdayTemplateStudioModal';
 
 /**
  * BirthdayPoster: The official commemorative Birthday Poster & 9:16 WhatsApp Story
@@ -24,8 +30,10 @@ import {
  * NOTE: Visible ONLY on the celebrant's actual birthday date!
  */
 export default function BirthdayPoster({ batchmates, onTriggerConfetti }) {
+  const { currentUser, isAdmin } = useAuth();
   const [copiedId, setCopiedId] = useState(null);
   const [selectedMemberIndex, setSelectedMemberIndex] = useState(0);
+  const [isStudioOpen, setIsStudioOpen] = useState(false);
 
   // WhatsApp status sharing states
   const [isGeneratingStory, setIsGeneratingStory] = useState(false);
@@ -53,6 +61,16 @@ export default function BirthdayPoster({ batchmates, onTriggerConfetti }) {
 
   const currentCelebrant = realCelebrants[selectedMemberIndex] || realCelebrants[0];
   const turningAge = currentCelebrant?.birthday ? getTurningAge(currentCelebrant.birthday) : null;
+  const posterConfig = getBirthdayPosterConfig(currentCelebrant);
+  const posterDisplayName = getDefaultPosterDisplayName(currentCelebrant);
+  const cutoutBottomPct = (SKETCH_TEMPLATE_LAYOUT.cutoutBottomY / SKETCH_TEMPLATE_LAYOUT.height) * 100;
+  const nameCenterPct = (SKETCH_TEMPLATE_LAYOUT.nameCenterY / SKETCH_TEMPLATE_LAYOUT.height) * 100;
+  const posterNameSize =
+    posterDisplayName.length >= 14 ? 'text-[17px]' :
+    posterDisplayName.length >= 11 ? 'text-[20px]' :
+    posterDisplayName.length >= 8 ? 'text-[23px]' :
+    'text-[26px]';
+  const canEditPoster = Boolean(isAdmin || (currentUser && currentUser.id === currentCelebrant?.id));
 
   const handleCopyWish = (person) => {
     const text = getBirthdayWishText(person);
@@ -206,76 +224,58 @@ export default function BirthdayPoster({ batchmates, onTriggerConfetti }) {
           {/* LEFT: THE 9:16 WHATSAPP STATUS STORY TEMPLATE PREVIEW */}
           <div className="lg:col-span-5 flex flex-col items-center justify-center">
             
-            {/* Smartphone-Style 9:16 Story Frame */}
-            <div className="relative w-full max-w-[290px] sm:max-w-[310px] rounded-[30px] p-2 bg-gradient-to-b from-amber-400/40 via-slate-800 to-amber-500/30 shadow-2xl shadow-amber-500/20 border border-amber-400/50 group">
+            {/* Smartphone-Style 9:16 Story Frame — Official E/23 Sketch Template (Vishal style) */}
+            <div className="relative w-full max-w-[290px] sm:max-w-[310px] rounded-[30px] p-2 bg-gradient-to-b from-amber-400/50 via-slate-800 to-amber-500/30 shadow-2xl shadow-amber-500/20 border border-amber-400/50 group">
               
-              {/* Story Screen Canvas Mockup (9:16 Aspect Ratio) */}
-              <div className="relative rounded-[24px] overflow-hidden bg-gradient-to-b from-slate-950 via-slate-900 to-slate-950 p-4 border border-slate-800 flex flex-col justify-between text-center min-h-[480px]">
-                
-                {/* Decorative ambient glows inside story */}
-                <div className="absolute -top-10 -left-10 w-36 h-36 bg-amber-500/20 rounded-full blur-2xl pointer-events-none" />
-                <div className="absolute -bottom-10 -right-10 w-36 h-36 bg-rose-500/20 rounded-full blur-2xl pointer-events-none" />
+              {/* Story Screen Canvas (9:16 Aspect Ratio) */}
+              <div className="relative rounded-[24px] overflow-hidden bg-[#faf7ef] border border-amber-200/40 aspect-[9/16] select-none">
+                {/* Clean Blank E/23 Sketch Background */}
+                <img
+                  src={TEMPLATE_BG_PATH}
+                  alt="E/23 Birthday Template"
+                  className="w-full h-full object-cover"
+                />
 
-                {/* Story Top Bar */}
-                <div className="relative z-10 space-y-1">
-                  <div className="inline-block px-2.5 py-0.5 rounded-full bg-amber-400/10 border border-amber-400/40 text-[9px] font-bold text-amber-300 tracking-wider uppercase">
-                    Faculty of Engineering • Pera
-                  </div>
-                  <div className="text-[8px] font-mono text-slate-400 tracking-widest uppercase">
-                    Batch E/23 • Birthday Spotlight
-                  </div>
-                  <div className="text-lg font-black bg-gradient-to-r from-amber-200 via-amber-400 to-rose-400 bg-clip-text text-transparent tracking-tight leading-tight pt-1">
-                    HAPPY BIRTHDAY!
-                  </div>
+                {/* Person Cutout Layer (clipped cleanly above gold name) */}
+                <div
+                  className="absolute inset-x-0 top-0 overflow-hidden pointer-events-none"
+                  style={{ height: `${cutoutBottomPct}%` }}
+                >
+                  {(posterConfig.cutoutUrl || currentCelebrant.photo) && (
+                    <img
+                      src={posterConfig.cutoutUrl || currentCelebrant.photo}
+                      alt={posterDisplayName}
+                      className="absolute left-1/2 bottom-0 max-w-none pointer-events-none"
+                      style={{
+                        maxHeight: `${(SKETCH_TEMPLATE_LAYOUT.cutoutMaxHeight / SKETCH_TEMPLATE_LAYOUT.cutoutBottomY) * 100}%`,
+                        maxWidth: `${(SKETCH_TEMPLATE_LAYOUT.cutoutMaxWidth / SKETCH_TEMPLATE_LAYOUT.width) * 100}%`,
+                        transform: `translate(calc(-50% + ${(posterConfig.offsetX / SKETCH_TEMPLATE_LAYOUT.width) * 100}%), ${(posterConfig.offsetY / SKETCH_TEMPLATE_LAYOUT.cutoutBottomY) * 100}%) scale(${posterConfig.scale})`,
+                        transformOrigin: 'bottom center'
+                      }}
+                    />
+                  )}
                 </div>
 
-                {/* PHOTO IN TEMPLATE PLACEHOLDER */}
-                <div className="relative z-10 my-2 flex justify-center">
-                  <div className="relative">
-                    {/* Golden Frame Border */}
-                    <div className="w-36 h-36 sm:w-40 sm:h-40 rounded-2xl p-1 bg-gradient-to-tr from-amber-400 via-yellow-300 to-rose-500 shadow-xl shadow-amber-500/30">
-                      <img
-                        src={currentCelebrant.photo}
-                        alt={currentCelebrant.name}
-                        className="w-full h-full object-cover rounded-[14px]"
-                      />
-                    </div>
-                    
-                    {/* Celebrant Ribbon */}
-                    <div className="absolute -bottom-2 left-1/2 -translate-x-1/2 px-2.5 py-0.5 rounded-full bg-amber-400 text-slate-950 text-[9px] font-black uppercase tracking-wider shadow whitespace-nowrap">
-                      🎂 Celebrant
-                    </div>
-                  </div>
-                </div>
-
-                {/* Celebrant Info on Story */}
-                <div className="relative z-10 space-y-1">
-                  <h4 className="text-base font-black text-white leading-tight">
-                    {currentCelebrant.name}
-                  </h4>
-
-                  <div className="flex items-center justify-center gap-1.5 text-[10px] text-amber-300 font-semibold font-mono">
-                    <span>{currentCelebrant.regNo}</span>
-                    {currentCelebrant.nickname && <span>• "{currentCelebrant.nickname}"</span>}
-                    {turningAge && <span className="text-rose-300">• Age {turningAge}</span>}
-                  </div>
-
-                  <p className="text-[9px] text-slate-400 line-clamp-1">
-                    {currentCelebrant.role || 'Batchmate'} • {currentCelebrant.department || 'Pera Engineering'}
-                  </p>
-
-                  {/* Mini Blessing Box */}
-                  <div className="mt-2 p-2 rounded-xl bg-slate-950/80 border border-amber-400/20 text-[9px] text-slate-300 italic leading-snug line-clamp-2">
-                    "{currentCelebrant.quote || 'Wishing you an extraordinary year filled with high achievements and happiness!'}"
-                  </div>
-
-                  <div className="text-[8px] text-slate-500 tracking-wider uppercase font-semibold pt-1">
-                    Class of E/23 • University of Peradeniya
-                  </div>
+                {/* Dynamic Gold Serif Uppercase Name */}
+                <div
+                  className="absolute inset-x-0 px-4 flex items-center justify-center pointer-events-none"
+                  style={{ top: `${nameCenterPct}%`, transform: 'translateY(-50%)' }}
+                >
+                  <span
+                    className={`font-black uppercase tracking-[0.12em] text-center leading-none truncate ${posterNameSize}`}
+                    style={{
+                      fontFamily: 'Georgia, "Times New Roman", serif',
+                      background: 'linear-gradient(180deg, #DF9D19 0%, #C9850B 55%, #AE6C05 100%)',
+                      WebkitBackgroundClip: 'text',
+                      WebkitTextFillColor: 'transparent'
+                    }}
+                  >
+                    {posterDisplayName}
+                  </span>
                 </div>
 
                 {/* Subtle 9:16 Watermark Pill */}
-                <div className="absolute top-2 right-2 text-[8px] px-1.5 py-0.5 rounded bg-slate-900/80 text-amber-400/80 font-mono">
+                <div className="absolute top-2 right-2 text-[8px] px-1.5 py-0.5 rounded bg-slate-950/75 text-amber-300 font-mono">
                   9:16 Story
                 </div>
               </div>
@@ -305,6 +305,18 @@ export default function BirthdayPoster({ batchmates, onTriggerConfetti }) {
                 <Download className="w-3.5 h-3.5 text-amber-400" />
                 <span>Download 1080x1920 Story (HD)</span>
               </button>
+
+              {/* Edit / Cut Background on Template */}
+              {canEditPoster && (
+                <button
+                  onClick={() => setIsStudioOpen(true)}
+                  className="w-full flex items-center justify-center gap-2 px-3 py-2 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 text-amber-300 font-bold text-xs border border-amber-500/40 transition-colors"
+                  title="Cut background & reposition portrait on the template"
+                >
+                  <Scissors className="w-3.5 h-3.5 text-amber-400" />
+                  <span>{posterConfig.hasCustomCutout ? 'Edit Cutout & Position' : 'Cut Background & Place Photo'}</span>
+                </button>
+              )}
             </div>
 
           </div>
@@ -410,6 +422,13 @@ export default function BirthdayPoster({ batchmates, onTriggerConfetti }) {
         </div>
 
       </div>
+
+      {/* Interactive Birthday Template Studio Modal */}
+      <BirthdayTemplateStudioModal
+        isOpen={isStudioOpen}
+        onClose={() => setIsStudioOpen(false)}
+        member={currentCelebrant}
+      />
     </div>
   );
 }

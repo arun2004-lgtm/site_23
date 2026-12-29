@@ -3,13 +3,14 @@ import {
   X, Users, CloudUpload, Settings, 
   Search, Edit3, Trash2, UserPlus, CheckCircle2, 
   AlertCircle, Crown, Upload, Crop,
-  UploadCloud, Lock, ShieldCheck
+  UploadCloud, Lock, ShieldCheck, Scissors
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { formatBirthday } from '../utils/birthdayUtils';
 import { getDefaultAvatar } from '../data/batchData';
 import { formatGoogleDriveImageUrl, processImageFile } from '../utils/imageUtils';
 import ImageCropModal from './ImageCropModal';
+import BirthdayTemplateStudioModal from './BirthdayTemplateStudioModal';
 
 export default function AdminControlModal({ isOpen, onClose, initialMemberToEdit = null }) {
   const { 
@@ -74,6 +75,7 @@ export default function AdminControlModal({ isOpen, onClose, initialMemberToEdit
   const [actionSuccess, setActionSuccess] = useState('');
   const [isCropOpen, setIsCropOpen] = useState(false);
   const [cropImageSrc, setCropImageSrc] = useState(null);
+  const [posterStudioMember, setPosterStudioMember] = useState(null);
 
   const handleAdminPhotoUpload = async (e) => {
     const file = e.target.files[0];
@@ -519,6 +521,21 @@ export default function AdminControlModal({ isOpen, onClose, initialMemberToEdit
 
                     {/* Action buttons */}
                     <div className="flex items-center gap-1.5 shrink-0">
+                      <button
+                        onClick={() => setPosterStudioMember(member)}
+                        className={`p-1.5 rounded-lg border transition-colors ${
+                          member.social?.birthdayPoster?.cutoutUrl
+                            ? 'bg-emerald-500/15 hover:bg-emerald-500/25 border-emerald-500/40 text-emerald-300'
+                            : 'bg-slate-800 hover:bg-slate-700 border-transparent text-slate-300 hover:text-white'
+                        }`}
+                        title={
+                          member.social?.birthdayPoster?.cutoutUrl
+                            ? 'Birthday poster cutout ready — click to edit'
+                            : 'Prepare birthday template cutout & name'
+                        }
+                      >
+                        <Scissors className="w-4 h-4 text-amber-400" />
+                      </button>
                       <button
                         onClick={() => startEditMember(member)}
                         className="p-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white transition-colors"
@@ -1193,6 +1210,13 @@ export default function AdminControlModal({ isOpen, onClose, initialMemberToEdit
               }
             }
           }}
+        />
+
+        {/* Birthday Template Studio Modal */}
+        <BirthdayTemplateStudioModal
+          isOpen={Boolean(posterStudioMember)}
+          onClose={() => setPosterStudioMember(null)}
+          member={posterStudioMember}
         />
 
       </div>
