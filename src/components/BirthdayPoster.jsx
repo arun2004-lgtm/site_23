@@ -222,8 +222,10 @@ export default function BirthdayPoster({ batchmates, onTriggerConfetti }) {
               {/* Live 9:16 Poster Preview (Film Strip Kraft Paper or Engineering Sketch) */}
               <div className="relative rounded-[24px] overflow-hidden border border-amber-200/40 select-none">
                 <BirthdayPosterCanvasPreview
+                  birthday={currentCelebrant.birthday}
                   templateId={posterConfig.templateId}
                   cutoutUrl={posterConfig.cutoutUrl || currentCelebrant.photo}
+                  nameScale={posterConfig.nameScale}
                   displayName={posterDisplayName}
                   scale={posterConfig.scale}
                   offsetX={posterConfig.offsetX}

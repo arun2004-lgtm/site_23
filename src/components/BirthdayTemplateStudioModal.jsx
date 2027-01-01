@@ -22,9 +22,10 @@ export default function BirthdayTemplateStudioModal({ isOpen, onClose, member })
   const { currentUser, isAdmin, updateProfile, updateMemberAsAdmin } = useAuth();
 
   const saved = getBirthdayPosterConfig(member);
-  const [templateId, setTemplateId] = useState(saved.templateId || 'filmstrip-trips');
+  const [templateId, setTemplateId] = useState(saved.templateId || 'keepsake');
   const [cutoutUrl, setCutoutUrl] = useState(saved.cutoutUrl || member?.photo || '');
   const [originalSource, setOriginalSource] = useState(member?.photo || '');
+  const [nameScale, setNameScale] = useState(saved.nameScale);
   const [displayName, setDisplayName] = useState(getDefaultPosterDisplayName(member));
   const [scale, setScale] = useState(saved.scale || 1);
   const [offsetX, setOffsetX] = useState(saved.offsetX || 0);
@@ -56,16 +57,17 @@ export default function BirthdayTemplateStudioModal({ isOpen, onClose, member })
     setPrevMemberKey(memberKey);
     if (isOpen && member) {
       const cfg = getBirthdayPosterConfig(member);
-      setTemplateId(cfg.templateId || 'filmstrip-trips');
+      setTemplateId(cfg.templateId || 'keepsake');
       setCutoutUrl(cfg.cutoutUrl || member.photo || '');
       setOriginalSource(member.photo || '');
+      setNameScale(cfg.nameScale);
       setDisplayName(getDefaultPosterDisplayName(member));
       setScale(cfg.scale || 1);
       setOffsetX(cfg.offsetX || 0);
       setOffsetY(cfg.offsetY || 0);
       setGrayscale(cfg.grayscale);
       setStickerBorder(cfg.stickerBorder);
-      setShuffleSeed(cfg.shuffleSeed || getPresetById(cfg.templateId || 'filmstrip-trips').seed || 101);
+      setShuffleSeed(cfg.shuffleSeed || getPresetById(cfg.templateId || 'keepsake').seed || 101);
       setHasRemovedBg(Boolean(cfg.cutoutUrl));
       setBgError('');
       setSaveSuccess(false);
@@ -189,6 +191,7 @@ export default function BirthdayTemplateStudioModal({ isOpen, onClose, member })
         birthdayPoster: {
           templateId,
           cutoutUrl: hasRemovedBg ? storedCutout : (saved.cutoutUrl || storedCutout),
+          nameScale,
           displayName: displayName.trim().toUpperCase(),
           scale,
           offsetX,
@@ -222,6 +225,7 @@ export default function BirthdayTemplateStudioModal({ isOpen, onClose, member })
       await downloadBirthdayStoryImage(member, {
         templateId,
         cutoutUrl,
+        nameScale,
         displayName,
         scale,
         offsetX,
@@ -283,8 +287,10 @@ export default function BirthdayTemplateStudioModal({ isOpen, onClose, member })
               title="Drag to reposition portrait"
             >
               <BirthdayPosterCanvasPreview
+                birthday={member.birthday}
                 templateId={templateId}
                 cutoutUrl={cutoutUrl}
+                nameScale={nameScale}
                 displayName={displayName}
                 scale={scale}
                 offsetX={offsetX}
@@ -341,7 +347,7 @@ export default function BirthdayTemplateStudioModal({ isOpen, onClose, member })
                   <Palette className="w-3.5 h-3.5" />
                   <span>Poster Style (Pre-made Mixes)</span>
                 </div>
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
                   {POSTER_PRESETS.map((preset) => {
                     const active = templateId === preset.id;
                     return (
@@ -467,6 +473,13 @@ export default function BirthdayTemplateStudioModal({ isOpen, onClose, member })
                   maxLength={20}
                   className="w-full px-3.5 py-2.5 rounded-xl bg-slate-900 border border-slate-700 focus:border-amber-400 text-white font-bold tracking-widest uppercase text-sm outline-none"
                 />
+                <label className="flex items-center gap-3 text-xs text-slate-200">
+                  <span className="w-28">Name font size</span>
+                  <input type="range" min="0.5" max="1.5" step="0.05" value={nameScale}
+                    aria-label="Name font size" onChange={e => setNameScale(Number(e.target.value))}
+                    className="min-w-0 flex-1 accent-amber-400" />
+                  <span className="w-11 text-right font-mono text-amber-300">{Math.round(nameScale * 100)}%</span>
+                </label>
               </div>
 
               {/* Step 3: Zoom & Position */}
