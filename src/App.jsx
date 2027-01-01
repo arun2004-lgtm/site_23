@@ -183,7 +183,6 @@ function AppContent() {
               batchmates={batchmates}
               onTriggerConfetti={triggerConfetti}
               onViewPoster={() => setActiveTab('birthdays')}
-              onOpenBirthdayGreeting={() => setIsBirthdayGreetingOpen(true)}
             />
 
             {/* Hero Banner with Stats */}

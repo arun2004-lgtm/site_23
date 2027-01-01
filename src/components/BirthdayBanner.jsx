@@ -20,8 +20,7 @@ import {
 export default function BirthdayBanner({ 
   batchmates, 
   onTriggerConfetti, 
-  onViewPoster,
-  onOpenBirthdayGreeting 
+  onViewPoster
 }) {
   const [selectedCelebrantIndex, setSelectedCelebrantIndex] = useState(0);
 
@@ -211,20 +210,6 @@ export default function BirthdayBanner({
             >
               <span>Explore Birthday Tab</span>
               <ArrowRight className="w-3.5 h-3.5" />
-            </button>
-          )}
-
-          {onOpenBirthdayGreeting && (
-            <button
-              onClick={() => {
-                if (onTriggerConfetti) onTriggerConfetti();
-                onOpenBirthdayGreeting();
-              }}
-              className="hidden md:flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold bg-amber-500/10 hover:bg-amber-500/20 text-amber-300 border border-amber-500/30 transition-all active:scale-95"
-              title="Preview the celebrant's login popup"
-            >
-              <Cake className="w-3.5 h-3.5 text-amber-400" />
-              <span>Login Popup Preview</span>
             </button>
           )}
 
