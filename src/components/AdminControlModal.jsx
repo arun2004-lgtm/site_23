@@ -381,7 +381,7 @@ export default function AdminControlModal({ isOpen, onClose, initialMemberToEdit
         </div>
 
         {/* Tab Selector */}
-        <div className="px-6 pt-3 bg-slate-950/40 border-b border-slate-800 flex gap-2 overflow-x-auto scrollbar-none">
+        <div className="shrink-0 px-3 sm:px-6 py-2 bg-slate-950/40 border-b border-slate-800 flex gap-2 overflow-x-auto scrollbar-none">
           <button
             onClick={() => { setActiveTab('members'); setEditingMember(null); }}
             className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold transition-all whitespace-nowrap ${
@@ -440,7 +440,7 @@ export default function AdminControlModal({ isOpen, onClose, initialMemberToEdit
         )}
 
         {/* Main Content Area */}
-        <div className="flex-1 overflow-y-auto p-6 space-y-4">
+        <div className="min-h-0 flex-1 overflow-y-auto p-6 space-y-4">
           
           {/* TAB 1: MEMBERS MANAGEMENT */}
           {activeTab === 'members' && !editingMember && !isAddingMember && (
