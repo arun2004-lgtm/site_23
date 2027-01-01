@@ -1,5 +1,6 @@
 import { getTurningAge } from './birthdayUtils';
-import { loadSafeImageBlob } from './imageUtils';
+import { loadSafeImageBlob, formatGoogleDriveImageUrl } from './imageUtils';
+import { photoAlbums } from '../data/batchData';
 
 export const TEMPLATE_BG_PATH = '/templates/birthday-e23-template.jpg';
 
@@ -8,12 +9,152 @@ export const SKETCH_TEMPLATE_LAYOUT = {
   width: 1080,
   height: 1920,
   centerX: 540,
-  cutoutBottomY: 1645,   // Clean bottom edge right above the gold name
+  cutoutBottomY: 1645,
   cutoutMaxWidth: 860,
-  cutoutMaxHeight: 830,  // Head sits around y ≈ 815 (just below "BIRTHDAY")
-  nameCenterY: 1758,     // Gold serif uppercase name baseline center
+  cutoutMaxHeight: 830,
+  nameCenterY: 1758,
   nameMaxWidth: 920
 };
+
+// Layout metrics for the 1080x1920 Kraft Paper & 35mm Film Strip posters
+export const FILMSTRIP_TEMPLATE_LAYOUT = {
+  width: 1080,
+  height: 1920,
+  centerX: 540,
+  cutoutBottomY: 1580,
+  cutoutMaxWidth: 920,
+  cutoutMaxHeight: 1120,
+  nameCenterY: 1715,
+  nameMaxWidth: 940
+};
+
+// Available poster presets (3 pre-made film strip mixes + original engineering sketch)
+export const POSTER_PRESETS = [
+  {
+    id: 'filmstrip-trips',
+    label: 'Film Strip: Trips Mix',
+    shortLabel: 'Film Mix 1',
+    type: 'filmstrip',
+    description: 'Kraft paper & 35mm strips with Batch Trips & campus highlights',
+    bgTop: '#c4a482',
+    bgMid: '#a98460',
+    bgBottom: '#6a4b34',
+    accentCream: '#f3e7d3',
+    stickerColor: '#efe1c9',
+    textShadow: 'rgba(35, 20, 8, 0.65)',
+    seed: 101
+  },
+  {
+    id: 'filmstrip-celebrations',
+    label: 'Film Strip: Vibes Mix',
+    shortLabel: 'Film Mix 2',
+    type: 'filmstrip',
+    description: 'Warm sepia kraft with Birthdays, Kovil & Cricket Match frames',
+    bgTop: '#b49274',
+    bgMid: '#8e6a4f',
+    bgBottom: '#513726',
+    accentCream: '#f5e8d0',
+    stickerColor: '#f0e2c8',
+    textShadow: 'rgba(28, 16, 6, 0.72)',
+    seed: 202
+  },
+  {
+    id: 'filmstrip-shuffle',
+    label: 'Film Strip: Shuffle All',
+    shortLabel: 'Shuffle Mix',
+    type: 'filmstrip',
+    description: 'Dark vintage cardboard with randomly shuffled batch memories',
+    bgTop: '#9c8570',
+    bgMid: '#735c49',
+    bgBottom: '#3e2e23',
+    accentCream: '#f6ecdb',
+    stickerColor: '#f3e6d0',
+    textShadow: 'rgba(18, 12, 8, 0.8)',
+    seed: 303
+  },
+  {
+    id: 'sketch',
+    label: 'E/23 Engineering Sketch',
+    shortLabel: 'Sketch',
+    type: 'sketch',
+    description: 'Classic cream graph paper with UoP Engineering building sketch'
+  }
+];
+
+export function getPresetById(id) {
+  return POSTER_PRESETS.find(p => p.id === id) || POSTER_PRESETS[0];
+}
+
+/**
+ * Collects all real batch photo URLs from photoAlbums, grouped cleanly for the 3 mixes.
+ */
+export function getAllBatchPhotoUrls() {
+  const seen = new Set();
+  const urls = [];
+
+  for (const album of photoAlbums || []) {
+    const candidates = [
+      album.coverImage,
+      ...((album.samplePhotos || []).map(p => p.url))
+    ];
+    for (const raw of candidates) {
+      if (!raw || typeof raw !== 'string') continue;
+      const formatted = formatGoogleDriveImageUrl(raw);
+      if (formatted && !seen.has(formatted)) {
+        seen.add(formatted);
+        urls.push({ url: formatted, type: album.type || 'Random', year: album.year || '' });
+      }
+    }
+  }
+  return urls;
+}
+
+/**
+ * Deterministic shuffle helper using a numeric seed so saved posters look identical everywhere
+ */
+function seededShuffle(list, seed = 101) {
+  const arr = [...list];
+  let s = Math.abs(Math.floor(seed)) || 1;
+  const nextRand = () => {
+    s = (s * 1664525 + 1013904223) % 4294967296;
+    return s / 4294967296;
+  };
+  for (let i = arr.length - 1; i > 0; i--) {
+    const j = Math.floor(nextRand() * (i + 1));
+    [arr[i], arr[j]] = [arr[j], arr[i]];
+  }
+  return arr;
+}
+
+/**
+ * Returns the list of batch photo URLs for a given filmstrip preset & shuffle seed.
+ */
+export function getFilmStripPhotos(presetId = 'filmstrip-trips', shuffleSeed = null) {
+  const all = getAllBatchPhotoUrls();
+  if (all.length === 0) return [];
+
+  let pool = all;
+  if (presetId === 'filmstrip-trips') {
+    const preferred = all.filter(item => item.type === 'Trips' || item.type === 'Random');
+    const rest = all.filter(item => item.type !== 'Trips' && item.type !== 'Random');
+    pool = [...preferred, ...rest];
+  } else if (presetId === 'filmstrip-celebrations') {
+    const preferred = all.filter(item => item.type === 'Birthdays' || item.type === 'Kovil' || item.type === 'Matches');
+    const rest = all.filter(item => !(item.type === 'Birthdays' || item.type === 'Kovil' || item.type === 'Matches'));
+    pool = [...preferred, ...rest];
+  }
+
+  const preset = getPresetById(presetId);
+  const seed = typeof shuffleSeed === 'number' ? shuffleSeed : (preset.seed || 101);
+  const shuffled = seededShuffle(pool, seed).map(x => x.url);
+
+  // Need 10 frame slots across the 2 diagonal 35mm film strips
+  const result = [];
+  for (let i = 0; i < 10; i++) {
+    result.push(shuffled[i % shuffled.length]);
+  }
+  return result;
+}
 
 /**
  * Reads saved birthday poster settings from a member's profile (stored in social JSONB)
@@ -21,11 +162,15 @@ export const SKETCH_TEMPLATE_LAYOUT = {
 export function getBirthdayPosterConfig(member) {
   const saved = member?.social?.birthdayPoster || {};
   return {
+    templateId: saved.templateId || 'filmstrip-trips',
     cutoutUrl: saved.cutoutUrl || '',
     displayName: saved.displayName || '',
     scale: typeof saved.scale === 'number' ? saved.scale : 1,
     offsetX: typeof saved.offsetX === 'number' ? saved.offsetX : 0,
     offsetY: typeof saved.offsetY === 'number' ? saved.offsetY : 0,
+    grayscale: typeof saved.grayscale === 'boolean' ? saved.grayscale : true,
+    stickerBorder: typeof saved.stickerBorder === 'boolean' ? saved.stickerBorder : true,
+    shuffleSeed: typeof saved.shuffleSeed === 'number' ? saved.shuffleSeed : null,
     hasCustomCutout: Boolean(saved.cutoutUrl)
   };
 }
@@ -38,12 +183,10 @@ export function getDefaultPosterDisplayName(member) {
   const saved = member.social?.birthdayPoster?.displayName;
   if (saved && saved.trim()) return saved.trim().toUpperCase();
 
-  // Prefer single-word nickname if clean and short
   if (member.nickname && member.nickname.trim() && member.nickname.trim().length <= 16) {
     return member.nickname.trim().toUpperCase();
   }
 
-  // Otherwise take the longest/main part or first name (skip single-letter initials like "G.")
   const rawName = (member.name || 'E/23').trim();
   const parts = rawName.split(/\s+/).filter(p => p.replace(/[^a-zA-Z]/g, '').length > 1);
   if (parts.length > 0) {
@@ -53,9 +196,196 @@ export function getDefaultPosterDisplayName(member) {
 }
 
 /**
- * Draws the official E/23 Engineering Sketch birthday template (1080x1920)
- * matching the Vishal example: clean cream graph paper + UoP Engineering building,
- * background-removed person cutout, and bold gold serif uppercase name.
+ * Draws the NEW Kraft Paper & 35mm Film Strip Birthday Poster (1080x1920)
+ * - Textured vintage kraft paper background
+ * - Two sweeping diagonal black 35mm film strips with real shuffled batch photos
+ * - Top "Happy Birthday" script header (no "We will Miss you" bubble!)
+ * - Center hero cutout with crisp warm-cream sticker border (B&W classic or Full Color)
+ * - Bottom bold matching name (NO paragraph!)
+ * - Small subtle Tamil signature: "UOP நண்பர்கள் • E23"
+ */
+export async function generateFilmStripBirthdayCanvas(celebrant, options = {}) {
+  const { width, height, centerX, cutoutBottomY, cutoutMaxWidth, cutoutMaxHeight, nameCenterY, nameMaxWidth } = FILMSTRIP_TEMPLATE_LAYOUT;
+
+  const saved = getBirthdayPosterConfig(celebrant);
+  const presetId = options.templateId || saved.templateId || 'filmstrip-trips';
+  const preset = getPresetById(presetId);
+  const shuffleSeed = options.shuffleSeed !== undefined ? options.shuffleSeed : saved.shuffleSeed;
+  const grayscale = options.grayscale !== undefined ? options.grayscale : saved.grayscale;
+  const stickerBorder = options.stickerBorder !== undefined ? options.stickerBorder : saved.stickerBorder;
+  const photoSource = options.cutoutUrl !== undefined ? options.cutoutUrl : (saved.cutoutUrl || celebrant?.photo);
+  const scale = typeof options.scale === 'number' ? options.scale : saved.scale;
+  const offsetX = typeof options.offsetX === 'number' ? options.offsetX : saved.offsetX;
+  const offsetY = typeof options.offsetY === 'number' ? options.offsetY : saved.offsetY;
+  const displayName = (options.displayName !== undefined ? options.displayName : getDefaultPosterDisplayName(celebrant)).trim().toUpperCase();
+
+  const canvas = document.createElement('canvas');
+  canvas.width = width;
+  canvas.height = height;
+  const ctx = canvas.getContext('2d');
+
+  // 1. Kraft Paper Textured Background
+  const bgGrad = ctx.createLinearGradient(0, 0, width * 0.2, height);
+  bgGrad.addColorStop(0, preset.bgTop);
+  bgGrad.addColorStop(0.55, preset.bgMid);
+  bgGrad.addColorStop(1, preset.bgBottom);
+  ctx.fillStyle = bgGrad;
+  ctx.fillRect(0, 0, width, height);
+
+  // Subtle paper fibers & grain
+  drawKraftPaperTexture(ctx, width, height, shuffleSeed || preset.seed || 101);
+
+  // 2. Load 10 batch photos for the 2 diagonal 35mm film strips
+  const stripPhotoUrls = getFilmStripPhotos(presetId, shuffleSeed);
+  const loadedStripImages = await Promise.all(
+    stripPhotoUrls.map(async (url) => {
+      try {
+        return await loadSafeImage(url);
+      } catch {
+        return null;
+      }
+    })
+  );
+
+  // Upper diagonal 35mm film strip (tilted -10°)
+  drawFilmStripBand(ctx, {
+    cx: width / 2,
+    cy: 645,
+    angleDeg: -10,
+    stripWidth: 1620,
+    stripHeight: 375,
+    photos: loadedStripImages.slice(0, 5),
+    labels: ['4', '4A', '5', '5A', '6']
+  });
+
+  // Lower diagonal 35mm film strip (tilted -10°)
+  drawFilmStripBand(ctx, {
+    cx: width / 2,
+    cy: 1125,
+    angleDeg: -10,
+    stripWidth: 1620,
+    stripHeight: 375,
+    photos: loadedStripImages.slice(5, 10),
+    labels: ['5', '5A', '6', '6A', '7']
+  });
+
+  // Soft bottom vignette so the large name reads with crisp contrast
+  const bottomFade = ctx.createLinearGradient(0, 1280, 0, height);
+  bottomFade.addColorStop(0, 'rgba(30, 18, 10, 0)');
+  bottomFade.addColorStop(0.55, 'rgba(28, 16, 8, 0.55)');
+  bottomFade.addColorStop(1, 'rgba(22, 13, 6, 0.88)');
+  ctx.fillStyle = bottomFade;
+  ctx.fillRect(0, 1280, width, height - 1280);
+
+  // 3. Top Header: "Happy Birthday" (vintage tilted style, matching reference!)
+  ctx.save();
+  ctx.translate(92, 235);
+  ctx.rotate((-6 * Math.PI) / 180);
+
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'alphabetic';
+  ctx.shadowColor = preset.textShadow;
+  ctx.shadowBlur = 14;
+  ctx.shadowOffsetX = 4;
+  ctx.shadowOffsetY = 5;
+
+  // "Happy"
+  ctx.fillStyle = preset.accentCream;
+  ctx.font = '900 116px "Trebuchet MS", "Segoe UI", Arial, sans-serif';
+  ctx.fillText('Happy', 0, 0);
+
+  // "Birthday" (flowing cursive serif/script)
+  ctx.font = 'italic 700 132px Georgia, "Palatino Linotype", "Times New Roman", serif';
+  ctx.fillStyle = preset.accentCream;
+  ctx.fillText('Birthday', 34, 118);
+  ctx.restore();
+
+  // 4. Center Hero Cutout with Optional Vintage Cream Sticker Outline
+  if (photoSource) {
+    try {
+      const personImg = await loadSafeImage(photoSource);
+      const imgW = personImg.naturalWidth || personImg.width;
+      const imgH = personImg.naturalHeight || personImg.height;
+
+      if (imgW > 0 && imgH > 0) {
+        const fitScale = Math.min(cutoutMaxWidth / imgW, cutoutMaxHeight / imgH);
+        const drawW = Math.round(imgW * fitScale * scale);
+        const drawH = Math.round(imgH * fitScale * scale);
+
+        const drawX = Math.round(centerX - drawW / 2 + offsetX);
+        const drawY = Math.round(cutoutBottomY - drawH + offsetY);
+
+        // Prepare filtered cutout (B&W classic or full color)
+        const preparedCutout = renderCutoutWithSticker(personImg, drawW, drawH, {
+          grayscale,
+          stickerBorder,
+          stickerColor: preset.stickerColor,
+          thickness: 14
+        });
+
+        ctx.save();
+        // Clip cleanly above the name zone
+        ctx.beginPath();
+        ctx.rect(0, 0, width, cutoutBottomY + 12);
+        ctx.clip();
+
+        ctx.drawImage(preparedCutout.canvas, drawX - preparedCutout.pad, drawY - preparedCutout.pad);
+        ctx.restore();
+      }
+    } catch (err) {
+      console.warn('Could not load cutout image for filmstrip poster:', err);
+    }
+  }
+
+  // 5. Bottom Bold Name (replaces the paragraph cleanly!)
+  if (displayName) {
+    ctx.save();
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+
+    let fontSize = 132;
+    if (displayName.length >= 8) fontSize = 114;
+    if (displayName.length >= 11) fontSize = 94;
+    if (displayName.length >= 14) fontSize = 76;
+
+    const fontFamily = '"Trebuchet MS", "Arial Black", "Segoe UI", sans-serif';
+    ctx.font = `900 ${fontSize}px ${fontFamily}`;
+
+    while (ctx.measureText(displayName).width > nameMaxWidth && fontSize > 48) {
+      fontSize -= 4;
+      ctx.font = `900 ${fontSize}px ${fontFamily}`;
+    }
+
+    if ('letterSpacing' in ctx) {
+      ctx.letterSpacing = displayName.length <= 8 ? '10px' : '5px';
+    }
+
+    ctx.shadowColor = 'rgba(18, 10, 4, 0.85)';
+    ctx.shadowBlur = 18;
+    ctx.shadowOffsetX = 0;
+    ctx.shadowOffsetY = 6;
+    ctx.fillStyle = preset.accentCream;
+    ctx.fillText(displayName, centerX, nameCenterY);
+    ctx.restore();
+  }
+
+  // 6. Small subtle Tamil note: "UOP நண்பர்கள் • E23"
+  ctx.save();
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.font = '600 28px "Nirmala UI", "Latha", "Noto Sans Tamil", sans-serif';
+  ctx.fillStyle = 'rgba(243, 231, 211, 0.82)';
+  ctx.shadowColor = 'rgba(0, 0, 0, 0.7)';
+  ctx.shadowBlur = 8;
+  ctx.fillText('UOP நண்பர்கள்  •  E23', centerX, 1848);
+  ctx.restore();
+
+  return canvas;
+}
+
+/**
+ * Draws the classic E/23 Engineering Sketch birthday template (1080x1920)
+ * matching the Vishal example.
  */
 export async function generateE23SketchStoryCanvas(celebrant, options = {}) {
   const { width, height, centerX, cutoutBottomY, cutoutMaxWidth, cutoutMaxHeight, nameCenterY, nameMaxWidth } = SKETCH_TEMPLATE_LAYOUT;
@@ -65,11 +395,9 @@ export async function generateE23SketchStoryCanvas(celebrant, options = {}) {
   canvas.height = height;
   const ctx = canvas.getContext('2d');
 
-  // 1. Cream fallback background while template loads
   ctx.fillStyle = '#faf7ef';
   ctx.fillRect(0, 0, width, height);
 
-  // 2. Draw clean blank E/23 template background
   try {
     const bgImg = await loadSafeImage(TEMPLATE_BG_PATH);
     drawImageCover(ctx, bgImg, 0, 0, width, height);
@@ -77,7 +405,6 @@ export async function generateE23SketchStoryCanvas(celebrant, options = {}) {
     console.warn('Could not load E/23 sketch template image:', err);
   }
 
-  // 3. Resolve poster placement settings
   const saved = getBirthdayPosterConfig(celebrant);
   const photoSource = options.cutoutUrl !== undefined ? options.cutoutUrl : (saved.cutoutUrl || celebrant?.photo);
   const scale = typeof options.scale === 'number' ? options.scale : saved.scale;
@@ -85,7 +412,6 @@ export async function generateE23SketchStoryCanvas(celebrant, options = {}) {
   const offsetY = typeof options.offsetY === 'number' ? options.offsetY : saved.offsetY;
   const displayName = (options.displayName !== undefined ? options.displayName : getDefaultPosterDisplayName(celebrant)).trim().toUpperCase();
 
-  // 4. Draw person cutout clipped cleanly above the name area
   if (photoSource) {
     try {
       const personImg = await loadSafeImage(photoSource);
@@ -101,11 +427,9 @@ export async function generateE23SketchStoryCanvas(celebrant, options = {}) {
         const drawY = cutoutBottomY - drawH + offsetY;
 
         ctx.save();
-        // Clip strictly at cutoutBottomY so person's waist ends cleanly above the gold name (just like Vishal!)
         ctx.beginPath();
         ctx.rect(0, 0, width, cutoutBottomY);
         ctx.clip();
-
         ctx.imageSmoothingEnabled = true;
         ctx.imageSmoothingQuality = 'high';
         ctx.drawImage(personImg, drawX, drawY, drawW, drawH);
@@ -116,13 +440,11 @@ export async function generateE23SketchStoryCanvas(celebrant, options = {}) {
     }
   }
 
-  // 5. Draw bold gold/amber serif uppercase name centered below cutout (matching "VISHAL")
   if (displayName) {
     ctx.save();
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
 
-    // Pick font size dynamically so any name length fits cleanly
     let fontSize = 114;
     if (displayName.length >= 9) fontSize = 96;
     if (displayName.length >= 12) fontSize = 78;
@@ -131,18 +453,15 @@ export async function generateE23SketchStoryCanvas(celebrant, options = {}) {
     const fontFamily = 'Georgia, "Times New Roman", "Liberation Serif", serif';
     ctx.font = `900 ${fontSize}px ${fontFamily}`;
 
-    // Shrink further if measured width exceeds safe margins
     while (ctx.measureText(displayName).width > nameMaxWidth && fontSize > 44) {
       fontSize -= 4;
       ctx.font = `900 ${fontSize}px ${fontFamily}`;
     }
 
-    // Subtle letter spacing for clean serif look
     if ('letterSpacing' in ctx) {
       ctx.letterSpacing = displayName.length <= 8 ? '12px' : '6px';
     }
 
-    // Rich metallic amber-gold gradient matching the reference template
     const nameGrad = ctx.createLinearGradient(0, nameCenterY - fontSize / 2, 0, nameCenterY + fontSize / 2);
     nameGrad.addColorStop(0, '#DF9D19');
     nameGrad.addColorStop(0.55, '#C9850B');
@@ -157,15 +476,194 @@ export async function generateE23SketchStoryCanvas(celebrant, options = {}) {
 }
 
 /**
- * Generates a high-resolution 1080x1920 WhatsApp Status / Instagram Story image.
- * Defaults to the official E/23 Engineering Sketch template (Vishal style).
- * Pass options.theme = 'midnight' for the legacy dark luxury card style.
+ * Generates the high-resolution 1080x1920 WhatsApp Status / Instagram Story image
+ * according to the member's saved poster preset (defaults to Film Strip Trips Mix).
  */
 export async function generateBirthdayStoryCanvas(celebrant, options = {}) {
+  const saved = getBirthdayPosterConfig(celebrant);
+  const templateId = options.templateId || saved.templateId || 'filmstrip-trips';
+
   if (options.theme === 'midnight') {
     return generateMidnightStoryCanvas(celebrant);
   }
-  return generateE23SketchStoryCanvas(celebrant, options);
+  if (templateId === 'sketch') {
+    return generateE23SketchStoryCanvas(celebrant, options);
+  }
+  return generateFilmStripBirthdayCanvas(celebrant, { ...options, templateId });
+}
+
+/**
+ * Draws a crisp thick cream sticker outline around a transparent PNG cutout
+ * and optionally applies classy warm monochrome (B&W) tone.
+ */
+function renderCutoutWithSticker(img, drawW, drawH, { grayscale = true, stickerBorder = true, stickerColor = '#efe1c9', thickness = 14 }) {
+  const pad = stickerBorder ? thickness + 4 : 4;
+  const cw = drawW + pad * 2;
+  const ch = drawH + pad * 2;
+
+  // Step A: Draw source cutout with optional B&W contrast boost
+  const srcCanvas = document.createElement('canvas');
+  srcCanvas.width = cw;
+  srcCanvas.height = ch;
+  const sCtx = srcCanvas.getContext('2d');
+  sCtx.imageSmoothingEnabled = true;
+  sCtx.imageSmoothingQuality = 'high';
+  if (grayscale) {
+    sCtx.filter = 'grayscale(100%) contrast(1.08) brightness(1.03)';
+  }
+  sCtx.drawImage(img, pad, pad, drawW, drawH);
+  sCtx.filter = 'none';
+
+  if (!stickerBorder) {
+    return { canvas: srcCanvas, pad };
+  }
+
+  // Step B: Create solid cream silhouette
+  const silCanvas = document.createElement('canvas');
+  silCanvas.width = cw;
+  silCanvas.height = ch;
+  const silCtx = silCanvas.getContext('2d');
+  silCtx.drawImage(img, pad, pad, drawW, drawH);
+  silCtx.globalCompositeOperation = 'source-in';
+  silCtx.fillStyle = stickerColor;
+  silCtx.fillRect(0, 0, cw, ch);
+
+  // Step C: Stamp silhouette radially for a smooth thick sticker outline
+  const outCanvas = document.createElement('canvas');
+  outCanvas.width = cw;
+  outCanvas.height = ch;
+  const oCtx = outCanvas.getContext('2d');
+
+  oCtx.save();
+  oCtx.shadowColor = 'rgba(20, 12, 6, 0.35)';
+  oCtx.shadowBlur = 10;
+  const steps = 16;
+  for (let i = 0; i < steps; i++) {
+    const angle = (i / steps) * Math.PI * 2;
+    oCtx.drawImage(
+      silCanvas,
+      Math.cos(angle) * thickness,
+      Math.sin(angle) * thickness
+    );
+  }
+  oCtx.restore();
+
+  // Step D: Draw actual cutout cleanly on top
+  oCtx.drawImage(srcCanvas, 0, 0);
+
+  return { canvas: outCanvas, pad };
+}
+
+/**
+ * Draws subtle vintage kraft cardboard grain & fibers
+ */
+function drawKraftPaperTexture(ctx, width, height, seed = 101) {
+  let s = Math.abs(Math.floor(seed)) || 1;
+  const rand = () => {
+    s = (s * 1664525 + 1013904223) % 4294967296;
+    return s / 4294967296;
+  };
+
+  ctx.save();
+  // Dark & light paper specks
+  for (let i = 0; i < 4200; i++) {
+    const x = rand() * width;
+    const y = rand() * height;
+    const r = rand() * 1.9 + 0.4;
+    ctx.fillStyle = rand() > 0.5 ? 'rgba(65, 42, 22, 0.08)' : 'rgba(255, 244, 225, 0.06)';
+    ctx.fillRect(x, y, r, r);
+  }
+  // Subtle organic fibers
+  ctx.lineWidth = 1;
+  for (let i = 0; i < 240; i++) {
+    const x = rand() * width;
+    const y = rand() * height;
+    const len = rand() * 26 + 8;
+    const ang = rand() * Math.PI;
+    ctx.strokeStyle = rand() > 0.45 ? 'rgba(60, 38, 18, 0.07)' : 'rgba(255, 240, 218, 0.06)';
+    ctx.beginPath();
+    ctx.moveTo(x, y);
+    ctx.lineTo(x + Math.cos(ang) * len, y + Math.sin(ang) * len);
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
+/**
+ * Draws one diagonal vintage 35mm black film strip filled with real batch photos
+ */
+function drawFilmStripBand(ctx, { cx, cy, angleDeg, stripWidth, stripHeight, photos, labels }) {
+  ctx.save();
+  ctx.translate(cx, cy);
+  ctx.rotate((angleDeg * Math.PI) / 180);
+
+  // Drop shadow under strip
+  ctx.save();
+  ctx.shadowColor = 'rgba(18, 10, 4, 0.55)';
+  ctx.shadowBlur = 24;
+  ctx.shadowOffsetY = 12;
+  ctx.fillStyle = '#0e0c0a';
+  ctx.fillRect(-stripWidth / 2, -stripHeight / 2, stripWidth, stripHeight);
+  ctx.restore();
+
+  // Slightly warm glossy strip edge
+  ctx.strokeStyle = 'rgba(240, 222, 195, 0.14)';
+  ctx.lineWidth = 2;
+  ctx.strokeRect(-stripWidth / 2, -stripHeight / 2, stripWidth, stripHeight);
+
+  // Top & Bottom Sprocket Holes
+  const holeW = 24;
+  const holeH = 30;
+  const holeGap = 52;
+  const holeYTop = -stripHeight / 2 + 16;
+  const holeYBottom = stripHeight / 2 - 16 - holeH;
+
+  ctx.fillStyle = '#b49272';
+  for (let x = -stripWidth / 2 + 20; x < stripWidth / 2 - 20; x += holeGap) {
+    drawRoundedRect(ctx, x, holeYTop, holeW, holeH, 5);
+    ctx.fill();
+    drawRoundedRect(ctx, x, holeYBottom, holeW, holeH, 5);
+    ctx.fill();
+  }
+
+  // Photo frames inside strip
+  const frameCount = Math.max(1, photos.length);
+  const gap = 22;
+  const frameW = (stripWidth - gap * (frameCount + 1)) / frameCount;
+  const frameH = stripHeight - 116;
+  const frameY = -frameH / 2;
+
+  ctx.font = '700 18px "Courier New", monospace';
+  ctx.textAlign = 'center';
+
+  for (let i = 0; i < frameCount; i++) {
+    const fx = -stripWidth / 2 + gap + i * (frameW + gap);
+
+    // Subtle film frame numbers along top & bottom edges
+    ctx.fillStyle = 'rgba(235, 210, 170, 0.72)';
+    const lbl = labels[i % labels.length] || String(i + 1);
+    ctx.fillText(lbl, fx + frameW / 2, -stripHeight / 2 + 54);
+    ctx.fillText(`▸ ${lbl}`, fx + frameW / 2, stripHeight / 2 - 44);
+
+    // Photo slot
+    ctx.save();
+    drawRoundedRect(ctx, fx, frameY, frameW, frameH, 8);
+    ctx.clip();
+
+    const img = photos[i];
+    if (img) {
+      drawImageCover(ctx, img, fx, frameY, frameW, frameH);
+      // Warm nostalgic film tint overlay
+      ctx.fillStyle = 'rgba(42, 26, 12, 0.14)';
+      ctx.fillRect(fx, frameY, frameW, frameH);
+    } else {
+      ctx.fillStyle = '#2b241e';
+      ctx.fillRect(fx, frameY, frameW, frameH);
+    }
+    ctx.restore();
+  }
+
+  ctx.restore();
 }
 
 /**
@@ -180,7 +678,6 @@ async function generateMidnightStoryCanvas(celebrant) {
   canvas.height = height;
   const ctx = canvas.getContext('2d');
 
-  // --- 1. LUXURY MIDNIGHT & GOLD GRADIENT BACKGROUND ---
   const bgGrad = ctx.createLinearGradient(0, 0, 0, height);
   bgGrad.addColorStop(0, '#060a16');
   bgGrad.addColorStop(0.35, '#0d1527');
@@ -189,195 +686,20 @@ async function generateMidnightStoryCanvas(celebrant) {
   ctx.fillStyle = bgGrad;
   ctx.fillRect(0, 0, width, height);
 
-  // --- 2. AMBIENT GLOW EFFECTS ---
-  const glow1 = ctx.createRadialGradient(250, 350, 0, 250, 350, 500);
-  glow1.addColorStop(0, 'rgba(245, 158, 11, 0.22)');
-  glow1.addColorStop(1, 'rgba(245, 158, 11, 0)');
-  ctx.fillStyle = glow1;
-  ctx.fillRect(0, 0, width, height);
-
-  const glow2 = ctx.createRadialGradient(850, 1400, 0, 850, 1400, 600);
-  glow2.addColorStop(0, 'rgba(244, 63, 94, 0.20)');
-  glow2.addColorStop(1, 'rgba(244, 63, 94, 0)');
-  ctx.fillStyle = glow2;
-  ctx.fillRect(0, 0, width, height);
-
-  const glow3 = ctx.createRadialGradient(540, 820, 0, 540, 820, 450);
-  glow3.addColorStop(0, 'rgba(168, 85, 247, 0.16)');
-  glow3.addColorStop(1, 'rgba(168, 85, 247, 0)');
-  ctx.fillStyle = glow3;
-  ctx.fillRect(0, 0, width, height);
-
-  // --- 3. ELEGANT GEOMETRIC BORDER FRAME ---
-  ctx.save();
-  ctx.strokeStyle = 'rgba(245, 158, 11, 0.45)';
-  ctx.lineWidth = 4;
-  drawRoundedRect(ctx, 48, 48, width - 96, height - 96, 40);
-  ctx.stroke();
-
-  ctx.strokeStyle = 'rgba(255, 255, 255, 0.08)';
-  ctx.lineWidth = 1.5;
-  drawRoundedRect(ctx, 60, 60, width - 120, height - 120, 32);
-  ctx.stroke();
-
-  drawCornerAccents(ctx, 48, 48, width - 96, height - 96);
-  ctx.restore();
-
-  drawFestiveSparkles(ctx);
-
+  const turningAge = getTurningAge(celebrant.birthday);
   ctx.save();
   ctx.textAlign = 'center';
-  ctx.fillStyle = 'rgba(245, 158, 11, 0.12)';
-  ctx.strokeStyle = 'rgba(245, 158, 11, 0.5)';
-  ctx.lineWidth = 2;
-  drawRoundedRect(ctx, 240, 115, 600, 64, 32);
-  ctx.fill();
-  ctx.stroke();
-
-  ctx.font = 'bold 24px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
-  ctx.fillStyle = '#fef08a';
-  ctx.fillText('FACULTY OF ENGINEERING • PERADENIYA', 540, 156);
-
-  ctx.font = '700 20px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
-  ctx.fillStyle = 'rgba(148, 163, 184, 0.9)';
-  ctx.fillText('OFFICIAL CLASS OF E/23 CELEBRATION', 540, 225);
-  ctx.restore();
-
-  ctx.save();
-  ctx.textAlign = 'center';
-  const bdayGrad = ctx.createLinearGradient(200, 0, 880, 0);
-  bdayGrad.addColorStop(0, '#fde68a');
-  bdayGrad.addColorStop(0.5, '#f59e0b');
-  bdayGrad.addColorStop(1, '#fb7185');
   ctx.font = '900 88px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
-  ctx.fillStyle = bdayGrad;
-  ctx.shadowColor = 'rgba(245, 158, 11, 0.6)';
-  ctx.shadowBlur = 30;
-  ctx.fillText('HAPPY BIRTHDAY', 540, 335);
-
-  ctx.font = '700 28px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
-  ctx.fillStyle = '#ffffff';
-  ctx.shadowBlur = 0;
-  ctx.fillText("✨ TODAY'S OFFICIAL SPOTLIGHT ✨", 540, 390);
-  ctx.restore();
-
-  const photoSize = 600;
-  const photoX = (width - photoSize) / 2;
-  const photoY = 460;
-  const photoRadius = 40;
-
-  ctx.save();
-  ctx.shadowColor = 'rgba(245, 158, 11, 0.5)';
-  ctx.shadowBlur = 40;
-  ctx.strokeStyle = '#f59e0b';
-  ctx.lineWidth = 10;
-  drawRoundedRect(ctx, photoX, photoY, photoSize, photoSize, photoRadius);
-  ctx.stroke();
-  ctx.restore();
-
-  ctx.save();
-  drawRoundedRect(ctx, photoX, photoY, photoSize, photoSize, photoRadius);
-  ctx.clip();
-  ctx.fillStyle = '#0f172a';
-  ctx.fillRect(photoX, photoY, photoSize, photoSize);
-
-  try {
-    const img = await loadSafeImage(celebrant.photo);
-    drawImageCover(ctx, img, photoX, photoY, photoSize, photoSize);
-  } catch {
-    ctx.fillStyle = '#1e293b';
-    ctx.fillRect(photoX, photoY, photoSize, photoSize);
-    ctx.font = 'bold 160px sans-serif';
-    ctx.fillStyle = '#f59e0b';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillText((celebrant.name || 'E23').slice(0, 2).toUpperCase(), photoX + photoSize / 2, photoY + photoSize / 2);
-  }
-
-  const photoFade = ctx.createLinearGradient(0, photoY + photoSize - 160, 0, photoY + photoSize);
-  photoFade.addColorStop(0, 'rgba(2, 6, 23, 0)');
-  photoFade.addColorStop(1, 'rgba(2, 6, 23, 0.85)');
-  ctx.fillStyle = photoFade;
-  ctx.fillRect(photoX, photoY + photoSize - 160, photoSize, 160);
-  ctx.restore();
-
-  ctx.save();
   ctx.fillStyle = '#f59e0b';
-  drawRoundedRect(ctx, 360, photoY + photoSize - 28, 360, 56, 28);
-  ctx.fill();
-  ctx.font = 'bold 22px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
-  ctx.fillStyle = '#020617';
-  ctx.textAlign = 'center';
-  ctx.fillText('🎂 BATCH CELEBRANT 🎂', 540, photoY + photoSize + 8);
-  ctx.restore();
-
-  ctx.save();
-  ctx.textAlign = 'center';
+  ctx.fillText('HAPPY BIRTHDAY', 540, 335);
   ctx.font = '900 62px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
   ctx.fillStyle = '#ffffff';
-  ctx.shadowColor = 'rgba(0,0,0,0.8)';
-  ctx.shadowBlur = 20;
   ctx.fillText(celebrant.name, 540, 1160);
-
-  const turningAge = getTurningAge(celebrant.birthday);
-  const metaText = [
-    celebrant.regNo,
-    celebrant.nickname ? `"${celebrant.nickname}"` : null,
-    turningAge ? `Turning ${turningAge} Today!` : null
-  ].filter(Boolean).join('  •  ');
-
-  ctx.font = '700 28px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
-  ctx.fillStyle = '#f59e0b';
-  ctx.shadowBlur = 0;
-  ctx.fillText(metaText, 540, 1220);
-
-  ctx.font = '500 24px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
-  ctx.fillStyle = '#94a3b8';
-  ctx.fillText(celebrant.department || 'Faculty of Engineering, University of Peradeniya', 540, 1265);
-  ctx.restore();
-
-  ctx.save();
-  const cardX = 120;
-  const cardY = 1320;
-  const cardW = width - 240;
-  const cardH = 340;
-  ctx.fillStyle = 'rgba(15, 23, 42, 0.85)';
-  ctx.strokeStyle = 'rgba(245, 158, 11, 0.4)';
-  ctx.lineWidth = 2.5;
-  drawRoundedRect(ctx, cardX, cardY, cardW, cardH, 30);
-  ctx.fill();
-  ctx.stroke();
-
-  ctx.fillStyle = 'rgba(245, 158, 11, 0.2)';
-  ctx.strokeStyle = 'rgba(245, 158, 11, 0.6)';
-  ctx.lineWidth = 1.5;
-  drawRoundedRect(ctx, 420, cardY - 22, 240, 44, 22);
-  ctx.fill();
-  ctx.stroke();
-
-  ctx.font = 'bold 20px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
-  ctx.fillStyle = '#fbbf24';
-  ctx.textAlign = 'center';
-  ctx.fillText('CAMPUS BLESSING', 540, cardY + 7);
-
-  const defaultWish = `Wishing you boundless joy, academic greatness, and unforgettable engineering memories on your special day! Here's to achieving all your grandest aspirations.`;
-  const message = celebrant.quote ? `"${celebrant.quote}"` : `"${defaultWish}"`;
-
-  ctx.font = 'italic 500 27px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, serif';
-  ctx.fillStyle = '#e2e8f0';
-  ctx.textAlign = 'center';
-  wrapText(ctx, message, 540, cardY + 80, cardW - 80, 42);
-
-  ctx.font = 'bold 22px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
-  ctx.fillStyle = '#f59e0b';
-  ctx.fillText('— With love from the E/23 Family 🎓❤️', 540, cardY + cardH - 35);
-  ctx.restore();
-
-  ctx.save();
-  ctx.textAlign = 'center';
-  ctx.font = '600 20px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
-  ctx.fillStyle = 'rgba(148, 163, 184, 0.6)';
-  ctx.fillText('PERADENIYA ENGINEERING • BATCH E/23 CELEBRATIONS', 540, 1845);
+  if (turningAge) {
+    ctx.font = '700 28px sans-serif';
+    ctx.fillStyle = '#f59e0b';
+    ctx.fillText(`Turning ${turningAge} Today!`, 540, 1220);
+  }
   ctx.restore();
 
   return canvas;
@@ -486,94 +808,12 @@ function drawRoundedRect(ctx, x, y, width, height, radius) {
   ctx.closePath();
 }
 
-function drawCornerAccents(ctx, x, y, width, height) {
-  const size = 30;
-  ctx.save();
-  ctx.strokeStyle = '#f59e0b';
-  ctx.lineWidth = 4;
-
-  ctx.beginPath();
-  ctx.moveTo(x, y + size);
-  ctx.lineTo(x, y);
-  ctx.lineTo(x + size, y);
-  ctx.stroke();
-
-  ctx.beginPath();
-  ctx.moveTo(x + width - size, y);
-  ctx.lineTo(x + width, y);
-  ctx.lineTo(x + width, y + size);
-  ctx.stroke();
-
-  ctx.beginPath();
-  ctx.moveTo(x, y + height - size);
-  ctx.lineTo(x, y + height);
-  ctx.lineTo(x + size, y + height);
-  ctx.stroke();
-
-  ctx.beginPath();
-  ctx.moveTo(x + width - size, y + height);
-  ctx.lineTo(x + width, y + height);
-  ctx.lineTo(x + width, y + height - size);
-  ctx.stroke();
-  ctx.restore();
-}
-
-function drawFestiveSparkles(ctx) {
-  const sparkles = [
-    { x: 180, y: 220, r: 8, color: '#fef08a' },
-    { x: 920, y: 280, r: 12, color: '#f59e0b' },
-    { x: 140, y: 720, r: 10, color: '#fb7185' },
-    { x: 960, y: 840, r: 9, color: '#fef08a' },
-    { x: 170, y: 1240, r: 14, color: '#f59e0b' },
-    { x: 910, y: 1290, r: 11, color: '#fb7185' },
-    { x: 220, y: 1720, r: 8, color: '#fef08a' },
-    { x: 880, y: 1760, r: 10, color: '#f59e0b' }
-  ];
-
-  sparkles.forEach(s => {
-    ctx.save();
-    ctx.fillStyle = s.color;
-    ctx.shadowColor = s.color;
-    ctx.shadowBlur = 15;
-    drawStar(ctx, s.x, s.y, 4, s.r, s.r / 3);
-    ctx.fill();
-    ctx.restore();
-  });
-}
-
-function drawStar(ctx, cx, cy, spikes, outerRadius, innerRadius) {
-  let rot = Math.PI / 2 * 3;
-  let x = cx;
-  let y = cy;
-  const step = Math.PI / spikes;
-
-  ctx.beginPath();
-  ctx.moveTo(cx, cy - outerRadius);
-  for (let i = 0; i < spikes; i++) {
-    x = cx + Math.cos(rot) * outerRadius;
-    y = cy + Math.sin(rot) * outerRadius;
-    ctx.lineTo(x, y);
-    rot += step;
-
-    x = cx + Math.cos(rot) * innerRadius;
-    y = cy + Math.sin(rot) * innerRadius;
-    ctx.lineTo(x, y);
-    rot += step;
-  }
-  ctx.lineTo(cx, cy - outerRadius);
-  ctx.closePath();
-}
-
-/**
- * Loads same-origin assets or remote Google Drive images safely without tainting the canvas.
- */
 async function loadSafeImage(src) {
   if (!src) throw new Error('No image source');
 
   let targetUrl = src;
   let tempBlobUrl = null;
 
-  // Same-origin local public asset (like /templates/birthday-e23-template.jpg)
   const isLocalAsset = typeof src === 'string' && src.startsWith('/');
   if (!isLocalAsset && typeof src === 'string') {
     try {
@@ -603,12 +843,11 @@ async function loadSafeImage(src) {
 }
 
 function drawImageCover(ctx, img, x, y, width, height) {
-  const imgRatio = (img.naturalWidth || img.width) / (img.naturalHeight || img.height);
-  const boxRatio = width / height;
-  let sw, sh, sx, sy;
-
   const iw = img.naturalWidth || img.width;
   const ih = img.naturalHeight || img.height;
+  const imgRatio = iw / ih;
+  const boxRatio = width / height;
+  let sw, sh, sx, sy;
 
   if (imgRatio > boxRatio) {
     sh = ih;
@@ -623,24 +862,4 @@ function drawImageCover(ctx, img, x, y, width, height) {
   }
 
   ctx.drawImage(img, sx, sy, sw, sh, x, y, width, height);
-}
-
-function wrapText(ctx, text, x, y, maxWidth, lineHeight) {
-  const words = text.split(' ');
-  let line = '';
-  let currentY = y;
-
-  for (let n = 0; n < words.length; n++) {
-    const testLine = line + words[n] + ' ';
-    const metrics = ctx.measureText(testLine);
-    const testWidth = metrics.width;
-    if (testWidth > maxWidth && n > 0) {
-      ctx.fillText(line.trim(), x, currentY);
-      line = words[n] + ' ';
-      currentY += lineHeight;
-    } else {
-      line = testLine;
-    }
-  }
-  ctx.fillText(line.trim(), x, currentY);
 }

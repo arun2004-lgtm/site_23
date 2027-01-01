@@ -2,11 +2,13 @@ import React, { useState, useRef } from 'react';
 import {
   X, Scissors, Upload, Download, Check, Loader2,
   RotateCcw, ZoomIn, ZoomOut, Move, Sparkles, Type,
-  Save, Image as ImageIcon, AlertCircle
+  Save, Image as ImageIcon, AlertCircle, Shuffle, Palette
 } from 'lucide-react';
 import {
-  TEMPLATE_BG_PATH,
+  POSTER_PRESETS,
+  getPresetById,
   SKETCH_TEMPLATE_LAYOUT,
+  FILMSTRIP_TEMPLATE_LAYOUT,
   getBirthdayPosterConfig,
   getDefaultPosterDisplayName,
   downloadBirthdayStoryImage
@@ -14,17 +16,22 @@ import {
 import { removeImageBackground, optimizeCutoutForStorage } from '../utils/backgroundRemoval';
 import { processImageFile } from '../utils/imageUtils';
 import { useAuth } from '../context/AuthContext';
+import BirthdayPosterCanvasPreview from './BirthdayPosterCanvasPreview';
 
 export default function BirthdayTemplateStudioModal({ isOpen, onClose, member }) {
   const { currentUser, isAdmin, updateProfile, updateMemberAsAdmin } = useAuth();
 
   const saved = getBirthdayPosterConfig(member);
+  const [templateId, setTemplateId] = useState(saved.templateId || 'filmstrip-trips');
   const [cutoutUrl, setCutoutUrl] = useState(saved.cutoutUrl || member?.photo || '');
   const [originalSource, setOriginalSource] = useState(member?.photo || '');
   const [displayName, setDisplayName] = useState(getDefaultPosterDisplayName(member));
   const [scale, setScale] = useState(saved.scale || 1);
   const [offsetX, setOffsetX] = useState(saved.offsetX || 0);
   const [offsetY, setOffsetY] = useState(saved.offsetY || 0);
+  const [grayscale, setGrayscale] = useState(saved.grayscale);
+  const [stickerBorder, setStickerBorder] = useState(saved.stickerBorder);
+  const [shuffleSeed, setShuffleSeed] = useState(saved.shuffleSeed || 101);
   const [hasRemovedBg, setHasRemovedBg] = useState(Boolean(saved.cutoutUrl));
 
   const [isRemovingBg, setIsRemovingBg] = useState(false);
@@ -39,20 +46,26 @@ export default function BirthdayTemplateStudioModal({ isOpen, onClose, member })
   const previewRef = useRef(null);
   const dragRef = useRef({ active: false, startX: 0, startY: 0, startOffsetX: 0, startOffsetY: 0 });
 
-  // Sync editor state whenever a different member is opened (without setState in useEffect)
-  const memberKey = isOpen && member ? `${member.id}:${member.social?.birthdayPoster?.cutoutUrl || ''}:${member.social?.birthdayPoster?.displayName || ''}` : null;
+  // Sync editor state whenever a different member is opened
+  const memberKey = isOpen && member
+    ? `${member.id}:${member.social?.birthdayPoster?.cutoutUrl || ''}:${member.social?.birthdayPoster?.templateId || ''}:${member.social?.birthdayPoster?.displayName || ''}`
+    : null;
   const [prevMemberKey, setPrevMemberKey] = useState(memberKey);
 
   if (memberKey !== prevMemberKey) {
     setPrevMemberKey(memberKey);
     if (isOpen && member) {
       const cfg = getBirthdayPosterConfig(member);
+      setTemplateId(cfg.templateId || 'filmstrip-trips');
       setCutoutUrl(cfg.cutoutUrl || member.photo || '');
       setOriginalSource(member.photo || '');
       setDisplayName(getDefaultPosterDisplayName(member));
       setScale(cfg.scale || 1);
       setOffsetX(cfg.offsetX || 0);
       setOffsetY(cfg.offsetY || 0);
+      setGrayscale(cfg.grayscale);
+      setStickerBorder(cfg.stickerBorder);
+      setShuffleSeed(cfg.shuffleSeed || getPresetById(cfg.templateId || 'filmstrip-trips').seed || 101);
       setHasRemovedBg(Boolean(cfg.cutoutUrl));
       setBgError('');
       setSaveSuccess(false);
@@ -62,10 +75,9 @@ export default function BirthdayTemplateStudioModal({ isOpen, onClose, member })
   if (!isOpen || !member) return null;
 
   const canSave = isAdmin || (currentUser && currentUser.id === member.id);
-
-  // Percentage helpers mapping 1080x1920 coordinates to responsive preview box
-  const cutoutBottomPct = (SKETCH_TEMPLATE_LAYOUT.cutoutBottomY / SKETCH_TEMPLATE_LAYOUT.height) * 100;
-  const nameCenterPct = (SKETCH_TEMPLATE_LAYOUT.nameCenterY / SKETCH_TEMPLATE_LAYOUT.height) * 100;
+  const activePreset = getPresetById(templateId);
+  const isFilmstrip = activePreset.type === 'filmstrip';
+  const activeLayout = isFilmstrip ? FILMSTRIP_TEMPLATE_LAYOUT : SKETCH_TEMPLATE_LAYOUT;
 
   const handleUploadNewPhoto = async (e) => {
     const file = e.target.files?.[0];
@@ -120,7 +132,10 @@ export default function BirthdayTemplateStudioModal({ isOpen, onClose, member })
     }
   };
 
-  // Pointer dragging on preview to reposition cutout smoothly
+  const handleShufflePhotos = () => {
+    setShuffleSeed(Math.floor(Math.random() * 100000) + 1);
+  };
+
   const handlePointerDown = (e) => {
     if (!cutoutUrl || isRemovingBg) return;
     e.preventDefault();
@@ -143,8 +158,8 @@ export default function BirthdayTemplateStudioModal({ isOpen, onClose, member })
     const clientX = e.touches ? e.touches[0].clientX : e.clientX;
     const clientY = e.touches ? e.touches[0].clientY : e.clientY;
 
-    const ratioX = SKETCH_TEMPLATE_LAYOUT.width / rect.width;
-    const ratioY = SKETCH_TEMPLATE_LAYOUT.height / rect.height;
+    const ratioX = activeLayout.width / rect.width;
+    const ratioY = activeLayout.height / rect.height;
 
     const dx = (clientX - dragRef.current.startX) * ratioX;
     const dy = (clientY - dragRef.current.startY) * ratioY;
@@ -172,11 +187,15 @@ export default function BirthdayTemplateStudioModal({ isOpen, onClose, member })
       const nextSocial = {
         ...(member.social || {}),
         birthdayPoster: {
+          templateId,
           cutoutUrl: hasRemovedBg ? storedCutout : (saved.cutoutUrl || storedCutout),
           displayName: displayName.trim().toUpperCase(),
           scale,
           offsetX,
-          offsetY
+          offsetY,
+          grayscale,
+          stickerBorder,
+          shuffleSeed
         }
       };
 
@@ -198,13 +217,18 @@ export default function BirthdayTemplateStudioModal({ isOpen, onClose, member })
 
   const handleDownload = async () => {
     setIsDownloading(true);
+    setBgError('');
     try {
       await downloadBirthdayStoryImage(member, {
+        templateId,
         cutoutUrl,
         displayName,
         scale,
         offsetX,
-        offsetY
+        offsetY,
+        grayscale,
+        stickerBorder,
+        shuffleSeed
       });
     } catch (err) {
       setBgError(err.message || 'Failed to generate download.');
@@ -212,12 +236,6 @@ export default function BirthdayTemplateStudioModal({ isOpen, onClose, member })
       setIsDownloading(false);
     }
   };
-
-  const previewNameSize =
-    displayName.length >= 14 ? 'text-[17px]' :
-    displayName.length >= 11 ? 'text-[20px]' :
-    displayName.length >= 8 ? 'text-[23px]' :
-    'text-[26px]';
 
   return (
     <div
@@ -227,7 +245,7 @@ export default function BirthdayTemplateStudioModal({ isOpen, onClose, member })
       onTouchMove={handlePointerMove}
       onTouchEnd={handlePointerUp}
     >
-      <div className="relative w-full max-w-4xl bg-slate-900 border-2 border-amber-500/40 rounded-3xl shadow-2xl overflow-hidden my-auto">
+      <div className="relative w-full max-w-5xl bg-slate-900 border-2 border-amber-500/40 rounded-3xl shadow-2xl overflow-hidden my-auto">
         {/* Header */}
         <div className="px-5 py-4 border-b border-slate-800 bg-slate-950/80 flex items-center justify-between gap-3">
           <div className="flex items-center gap-3">
@@ -239,7 +257,7 @@ export default function BirthdayTemplateStudioModal({ isOpen, onClose, member })
                 Birthday Template Studio — {member.name}
               </h3>
               <p className="text-[11px] text-slate-400">
-                Cut out the background, position the portrait on the E/23 template & save for automatic release on their birthday.
+                Choose a Film Strip collage mix (or Sketch template), cut out the background & save for automatic birthday release.
               </p>
             </div>
           </div>
@@ -261,65 +279,30 @@ export default function BirthdayTemplateStudioModal({ isOpen, onClose, member })
               ref={previewRef}
               onMouseDown={handlePointerDown}
               onTouchStart={handlePointerDown}
-              className="relative w-full max-w-[280px] aspect-[9/16] rounded-2xl overflow-hidden border-2 border-amber-400/50 shadow-2xl bg-[#faf7ef] select-none cursor-grab active:cursor-grabbing"
+              className="relative w-full max-w-[290px] rounded-2xl overflow-hidden border-2 border-amber-400/50 shadow-2xl cursor-grab active:cursor-grabbing"
               title="Drag to reposition portrait"
             >
-              {/* Clean Blank E/23 Sketch Template */}
-              <img
-                src={TEMPLATE_BG_PATH}
-                alt="E/23 Birthday Template"
-                draggable={false}
-                className="w-full h-full object-cover pointer-events-none"
+              <BirthdayPosterCanvasPreview
+                templateId={templateId}
+                cutoutUrl={cutoutUrl}
+                displayName={displayName}
+                scale={scale}
+                offsetX={offsetX}
+                offsetY={offsetY}
+                grayscale={grayscale}
+                stickerBorder={stickerBorder}
+                shuffleSeed={shuffleSeed}
               />
 
-              {/* Person Cutout Layer (clipped cleanly above gold name) */}
-              <div
-                className="absolute inset-x-0 top-0 overflow-hidden pointer-events-none"
-                style={{ height: `${cutoutBottomPct}%` }}
-              >
-                {cutoutUrl && (
-                  <img
-                    src={cutoutUrl}
-                    alt={displayName}
-                    draggable={false}
-                    className="absolute left-1/2 bottom-0 max-w-none pointer-events-none"
-                    style={{
-                      maxHeight: `${(SKETCH_TEMPLATE_LAYOUT.cutoutMaxHeight / SKETCH_TEMPLATE_LAYOUT.cutoutBottomY) * 100}%`,
-                      maxWidth: `${(SKETCH_TEMPLATE_LAYOUT.cutoutMaxWidth / SKETCH_TEMPLATE_LAYOUT.width) * 100}%`,
-                      transform: `translate(calc(-50% + ${(offsetX / SKETCH_TEMPLATE_LAYOUT.width) * 100}%), ${(offsetY / SKETCH_TEMPLATE_LAYOUT.cutoutBottomY) * 100}%) scale(${scale})`,
-                      transformOrigin: 'bottom center'
-                    }}
-                  />
-                )}
-              </div>
-
-              {/* Dynamic Gold Serif Uppercase Name */}
-              <div
-                className="absolute inset-x-0 px-4 flex items-center justify-center pointer-events-none"
-                style={{ top: `${nameCenterPct}%`, transform: 'translateY(-50%)' }}
-              >
-                <span
-                  className={`font-black uppercase tracking-[0.12em] text-center leading-none truncate ${previewNameSize}`}
-                  style={{
-                    fontFamily: 'Georgia, "Times New Roman", serif',
-                    background: 'linear-gradient(180deg, #DF9D19 0%, #C9850B 55%, #AE6C05 100%)',
-                    WebkitBackgroundClip: 'text',
-                    WebkitTextFillColor: 'transparent'
-                  }}
-                >
-                  {displayName || 'NAME'}
-                </span>
-              </div>
-
               {/* Subtle Drag Hint */}
-              <div className="absolute top-2 left-2 px-2 py-0.5 rounded-full bg-slate-950/75 text-amber-300 text-[9px] font-semibold flex items-center gap-1 pointer-events-none">
+              <div className="absolute top-2 right-2 px-2 py-0.5 rounded-full bg-slate-950/75 text-amber-300 text-[9px] font-semibold flex items-center gap-1 pointer-events-none z-10">
                 <Move className="w-2.5 h-2.5" />
                 <span>Drag photo</span>
               </div>
 
               {/* Processing Overlay */}
               {isRemovingBg && (
-                <div className="absolute inset-0 bg-slate-950/80 backdrop-blur-sm flex flex-col items-center justify-center gap-3 p-4 text-center z-20">
+                <div className="absolute inset-0 bg-slate-950/85 backdrop-blur-sm flex flex-col items-center justify-center gap-3 p-4 text-center z-20">
                   <Loader2 className="w-8 h-8 text-amber-400 animate-spin" />
                   <div className="space-y-1 w-full">
                     <p className="text-xs font-bold text-white">{bgProgressMsg}</p>
@@ -337,22 +320,98 @@ export default function BirthdayTemplateStudioModal({ isOpen, onClose, member })
               )}
             </div>
 
-            <p className="text-[10px] text-slate-400 mt-2 text-center">
-              Exact 9:16 preview • Drag the person to fit above the name
-            </p>
+            {isFilmstrip && (
+              <button
+                type="button"
+                onClick={handleShufflePhotos}
+                className="mt-3 flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-slate-800 hover:bg-slate-700 border border-amber-400/30 text-amber-300 text-xs font-semibold transition-colors"
+              >
+                <Shuffle className="w-3.5 h-3.5" />
+                <span>Shuffle Film Strip Batch Photos</span>
+              </button>
+            )}
           </div>
 
           {/* RIGHT: Controls */}
-          <div className="md:col-span-7 flex flex-col justify-between space-y-4">
-            <div className="space-y-4">
-              {/* Step 1: Photo Source */}
-              <div className="p-4 rounded-2xl bg-slate-950/70 border border-slate-800 space-y-3">
+          <div className="md:col-span-7 flex flex-col justify-between space-y-3.5">
+            <div className="space-y-3.5">
+              {/* Step 0: Poster Style Selector (3 Film Strip Mixes + Sketch) */}
+              <div className="p-3.5 rounded-2xl bg-slate-950/70 border border-slate-800 space-y-2.5">
                 <div className="flex items-center gap-2 text-xs font-bold text-amber-300 uppercase tracking-wider">
-                  <ImageIcon className="w-3.5 h-3.5" />
-                  <span>1. Choose Photo & Cut Background</span>
+                  <Palette className="w-3.5 h-3.5" />
+                  <span>Poster Style (Pre-made Mixes)</span>
+                </div>
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                  {POSTER_PRESETS.map((preset) => {
+                    const active = templateId === preset.id;
+                    return (
+                      <button
+                        key={preset.id}
+                        type="button"
+                        onClick={() => {
+                          setTemplateId(preset.id);
+                          if (preset.seed) setShuffleSeed(preset.seed);
+                        }}
+                        className={`px-2.5 py-2 rounded-xl text-[11px] font-bold border transition-all text-left ${
+                          active
+                            ? 'bg-amber-500/20 border-amber-400 text-amber-200 shadow-sm'
+                            : 'bg-slate-900 border-slate-800 text-slate-400 hover:text-white hover:border-slate-700'
+                        }`}
+                        title={preset.description}
+                      >
+                        <div className="truncate">{preset.shortLabel}</div>
+                        {preset.type === 'filmstrip' && (
+                          <div className="mt-1 h-1.5 w-full rounded-full overflow-hidden flex">
+                            <span className="flex-1" style={{ background: preset.bgTop }} />
+                            <span className="flex-1" style={{ background: preset.bgMid }} />
+                            <span className="flex-1" style={{ background: preset.bgBottom }} />
+                          </div>
+                        )}
+                        {preset.type === 'sketch' && (
+                          <div className="mt-1 h-1.5 w-full rounded-full bg-[#faf7ef] border border-amber-400/50" />
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Step 1: Photo Source & Cut Background */}
+              <div className="p-3.5 rounded-2xl bg-slate-950/70 border border-slate-800 space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 text-xs font-bold text-amber-300 uppercase tracking-wider">
+                    <ImageIcon className="w-3.5 h-3.5" />
+                    <span>Photo & Background Cutout</span>
+                  </div>
+                  {isFilmstrip && (
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => setGrayscale(!grayscale)}
+                        className={`px-2 py-0.5 rounded-lg text-[10px] font-bold border transition-colors ${
+                          grayscale
+                            ? 'bg-amber-500/20 border-amber-400/50 text-amber-200'
+                            : 'bg-slate-900 border-slate-700 text-slate-400 hover:text-white'
+                        }`}
+                      >
+                        {grayscale ? 'B&W Classic' : 'Full Color'}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setStickerBorder(!stickerBorder)}
+                        className={`px-2 py-0.5 rounded-lg text-[10px] font-bold border transition-colors ${
+                          stickerBorder
+                            ? 'bg-amber-500/20 border-amber-400/50 text-amber-200'
+                            : 'bg-slate-900 border-slate-700 text-slate-400 hover:text-white'
+                        }`}
+                      >
+                        {stickerBorder ? 'Sticker Edge On' : 'Edge Off'}
+                      </button>
+                    </div>
+                  )}
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                   <label className="cursor-pointer flex items-center justify-center gap-2 px-3 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-white text-xs font-semibold border border-slate-700 transition-colors">
                     <Upload className="w-4 h-4 text-amber-400" />
                     <span>Upload Birthday Photo</span>
@@ -394,11 +453,11 @@ export default function BirthdayTemplateStudioModal({ isOpen, onClose, member })
                 )}
               </div>
 
-              {/* Step 2: Poster Display Name */}
-              <div className="p-4 rounded-2xl bg-slate-950/70 border border-slate-800 space-y-2">
+              {/* Step 2: Bottom Display Name */}
+              <div className="p-3.5 rounded-2xl bg-slate-950/70 border border-slate-800 space-y-2">
                 <label className="flex items-center gap-2 text-xs font-bold text-amber-300 uppercase tracking-wider">
                   <Type className="w-3.5 h-3.5" />
-                  <span>2. Name on Template</span>
+                  <span>Name on Poster</span>
                 </label>
                 <input
                   type="text"
@@ -411,11 +470,11 @@ export default function BirthdayTemplateStudioModal({ isOpen, onClose, member })
               </div>
 
               {/* Step 3: Zoom & Position */}
-              <div className="p-4 rounded-2xl bg-slate-950/70 border border-slate-800 space-y-3">
+              <div className="p-3.5 rounded-2xl bg-slate-950/70 border border-slate-800 space-y-2.5">
                 <div className="flex items-center justify-between">
                   <span className="text-xs font-bold text-amber-300 uppercase tracking-wider flex items-center gap-2">
                     <ZoomIn className="w-3.5 h-3.5" />
-                    <span>3. Size & Position</span>
+                    <span>Size & Position</span>
                   </span>
                   <button
                     type="button"
@@ -447,10 +506,6 @@ export default function BirthdayTemplateStudioModal({ isOpen, onClose, member })
                     {Math.round(scale * 100)}%
                   </span>
                 </div>
-
-                <p className="text-[10px] text-slate-500">
-                  Tip: Drag the portrait directly inside the 9:16 preview to align the waist neatly above the gold name.
-                </p>
               </div>
             </div>
 

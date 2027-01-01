@@ -14,13 +14,12 @@ import {
 import { 
   downloadBirthdayStoryImage, 
   shareStoryToWhatsAppStatus,
-  TEMPLATE_BG_PATH,
-  SKETCH_TEMPLATE_LAYOUT,
   getBirthdayPosterConfig,
   getDefaultPosterDisplayName
 } from '../utils/birthdayStoryGenerator';
 import { useAuth } from '../context/AuthContext';
 import BirthdayTemplateStudioModal from './BirthdayTemplateStudioModal';
+import BirthdayPosterCanvasPreview from './BirthdayPosterCanvasPreview';
 
 /**
  * BirthdayPoster: The official commemorative Birthday Poster & 9:16 WhatsApp Story
@@ -63,13 +62,6 @@ export default function BirthdayPoster({ batchmates, onTriggerConfetti }) {
   const turningAge = currentCelebrant?.birthday ? getTurningAge(currentCelebrant.birthday) : null;
   const posterConfig = getBirthdayPosterConfig(currentCelebrant);
   const posterDisplayName = getDefaultPosterDisplayName(currentCelebrant);
-  const cutoutBottomPct = (SKETCH_TEMPLATE_LAYOUT.cutoutBottomY / SKETCH_TEMPLATE_LAYOUT.height) * 100;
-  const nameCenterPct = (SKETCH_TEMPLATE_LAYOUT.nameCenterY / SKETCH_TEMPLATE_LAYOUT.height) * 100;
-  const posterNameSize =
-    posterDisplayName.length >= 14 ? 'text-[17px]' :
-    posterDisplayName.length >= 11 ? 'text-[20px]' :
-    posterDisplayName.length >= 8 ? 'text-[23px]' :
-    'text-[26px]';
   const canEditPoster = Boolean(isAdmin || (currentUser && currentUser.id === currentCelebrant?.id));
 
   const handleCopyWish = (person) => {
@@ -224,58 +216,25 @@ export default function BirthdayPoster({ batchmates, onTriggerConfetti }) {
           {/* LEFT: THE 9:16 WHATSAPP STATUS STORY TEMPLATE PREVIEW */}
           <div className="lg:col-span-5 flex flex-col items-center justify-center">
             
-            {/* Smartphone-Style 9:16 Story Frame — Official E/23 Sketch Template (Vishal style) */}
+            {/* Smartphone-Style 9:16 Story Frame */}
             <div className="relative w-full max-w-[290px] sm:max-w-[310px] rounded-[30px] p-2 bg-gradient-to-b from-amber-400/50 via-slate-800 to-amber-500/30 shadow-2xl shadow-amber-500/20 border border-amber-400/50 group">
               
-              {/* Story Screen Canvas (9:16 Aspect Ratio) */}
-              <div className="relative rounded-[24px] overflow-hidden bg-[#faf7ef] border border-amber-200/40 aspect-[9/16] select-none">
-                {/* Clean Blank E/23 Sketch Background */}
-                <img
-                  src={TEMPLATE_BG_PATH}
-                  alt="E/23 Birthday Template"
-                  className="w-full h-full object-cover"
+              {/* Live 9:16 Poster Preview (Film Strip Kraft Paper or Engineering Sketch) */}
+              <div className="relative rounded-[24px] overflow-hidden border border-amber-200/40 select-none">
+                <BirthdayPosterCanvasPreview
+                  templateId={posterConfig.templateId}
+                  cutoutUrl={posterConfig.cutoutUrl || currentCelebrant.photo}
+                  displayName={posterDisplayName}
+                  scale={posterConfig.scale}
+                  offsetX={posterConfig.offsetX}
+                  offsetY={posterConfig.offsetY}
+                  grayscale={posterConfig.grayscale}
+                  stickerBorder={posterConfig.stickerBorder}
+                  shuffleSeed={posterConfig.shuffleSeed}
                 />
 
-                {/* Person Cutout Layer (clipped cleanly above gold name) */}
-                <div
-                  className="absolute inset-x-0 top-0 overflow-hidden pointer-events-none"
-                  style={{ height: `${cutoutBottomPct}%` }}
-                >
-                  {(posterConfig.cutoutUrl || currentCelebrant.photo) && (
-                    <img
-                      src={posterConfig.cutoutUrl || currentCelebrant.photo}
-                      alt={posterDisplayName}
-                      className="absolute left-1/2 bottom-0 max-w-none pointer-events-none"
-                      style={{
-                        maxHeight: `${(SKETCH_TEMPLATE_LAYOUT.cutoutMaxHeight / SKETCH_TEMPLATE_LAYOUT.cutoutBottomY) * 100}%`,
-                        maxWidth: `${(SKETCH_TEMPLATE_LAYOUT.cutoutMaxWidth / SKETCH_TEMPLATE_LAYOUT.width) * 100}%`,
-                        transform: `translate(calc(-50% + ${(posterConfig.offsetX / SKETCH_TEMPLATE_LAYOUT.width) * 100}%), ${(posterConfig.offsetY / SKETCH_TEMPLATE_LAYOUT.cutoutBottomY) * 100}%) scale(${posterConfig.scale})`,
-                        transformOrigin: 'bottom center'
-                      }}
-                    />
-                  )}
-                </div>
-
-                {/* Dynamic Gold Serif Uppercase Name */}
-                <div
-                  className="absolute inset-x-0 px-4 flex items-center justify-center pointer-events-none"
-                  style={{ top: `${nameCenterPct}%`, transform: 'translateY(-50%)' }}
-                >
-                  <span
-                    className={`font-black uppercase tracking-[0.12em] text-center leading-none truncate ${posterNameSize}`}
-                    style={{
-                      fontFamily: 'Georgia, "Times New Roman", serif',
-                      background: 'linear-gradient(180deg, #DF9D19 0%, #C9850B 55%, #AE6C05 100%)',
-                      WebkitBackgroundClip: 'text',
-                      WebkitTextFillColor: 'transparent'
-                    }}
-                  >
-                    {posterDisplayName}
-                  </span>
-                </div>
-
                 {/* Subtle 9:16 Watermark Pill */}
-                <div className="absolute top-2 right-2 text-[8px] px-1.5 py-0.5 rounded bg-slate-950/75 text-amber-300 font-mono">
+                <div className="absolute top-2 right-2 text-[8px] px-1.5 py-0.5 rounded bg-slate-950/75 text-amber-300 font-mono z-10">
                   9:16 Story
                 </div>
               </div>
